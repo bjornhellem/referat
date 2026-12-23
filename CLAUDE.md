@@ -1,0 +1,74 @@
+# Referat
+
+Menylinjeapp for macOS (Swift/SwiftUI) som tar opp møter og transkriberer dem lokalt etterpå. Personlig bruk. Brukeren skriver norsk; all tekst i appen er på norsk.
+
+## Ufravikelig
+- Lyd, tekst og stemmeprofiler forlater aldri maskinen. Nettverk brukes kun til nedlasting av modeller.
+- Opptak startes alltid manuelt og skal være godt synlig.
+- Én fase om gangen: bygg, tester, manuell testliste, og stopp for godkjenning.
+- Sjekk gjeldende dokumentasjon for API-er, pakker, modeller og lisenser. Ikke stol på hukommelsen.
+
+## Kommandoer
+- `scripts/build.sh` genererer Xcode-prosjektet, bygger og signerer `build/Build/Products/Release/Referat.app`
+- `scripts/test.sh [--filter navn]` kjører testene i `ReferatCore`
+- `scripts/package.sh` lager `dist/Referat.zip` til en annen Mac
+- `cd ReferatCore && swift run referat-probe` lister lydprosesser. Med `<app> <sekunder> <mappe>` tas appen opp uten mikrofon.
+
+- `referat-transcribe download|file|wer …` (i `ReferatCore/.build/out/Products/Release/`) laster ned modeller og måler ordfeilrate, tid og minne
+
+Bruk `swift build --disable-keychain`. Uten flagget kan SwiftPM henge på et nøkkelringvindu når den henter whisper.cpp.
+
+`xcode-select` peker på Command Line Tools, så skriptene setter `DEVELOPER_DIR`. `project.yml` er kilden; `.xcodeproj`, `Config/Info.plist` og `Config/Referat.entitlements` genereres av XcodeGen.
+
+## Arkitektur
+- `ReferatCore/` (lokal Swift-pakke, uten UI)
+  - `RecordingEngine`: styrer ett opptak på én seriell kø. Sporene er uavhengige og kobles til på nytt hver for seg.
+  - `Capture`: `ProcessTap` (tap og privat samleenhet), `DeviceCapture` (IOProc til ringbuffer), `SegmentWriter` (fil og ankre)
+  - `AudioProcesses`: kobler hjelpeprosesser til appen via ytterste `.app` i filstien, ellers via ansvarlig prosess
+  - `Timeline`, `AlignedRenderer`: felles tidslinje, driftsretting, resampling til 48 kHz mono
+  - `RecordingStore`: `~/Library/Application Support/Referat/Opptak/<id>/`
+- `ReferatCore/Sources/ReferatTranscription/`
+  - `TranscriptionEngine`: protokollen. `WhisperCppEngine` (Metal) og `WhisperKitEngine` (Core ML).
+  - `MeetingProcessor`: hele løypa. Ekkosjekk → ekkofjerning → talere → språk og modell → tekst → ekkofilter → lagring.
+  - `Transcriber`: Silero VAD → biter på høyst 28 s, kuttet der taleren skifter → motor → nytt forsøk ved løkker eller manglende tekst. Likt for alle motorer.
+  - `Echo`: `EchoDetector` (korrelasjon av lydstyrke) og `EchoCanceller` (LocalVQE). `SpeakerSeparator`: FluidAudios offline-diarisering.
+  - `Transcript`: datamodell, kobling av ord til taler, `EchoFilter`, `MarkdownExporter`
+  - `SpeechModel`: modellkatalog med låste revisjoner. `ModelStore`: eneste kode som bruker nettverk.
+- `App/`: SwiftUI, `AppModel` er eneste tilstandseier
+
+Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`mic-000.caf`, og `app-aligned.caf`/`mic-aligned.caf` med lik lengde, `transcript-<modell>.json` per modell, og `analysis.json` (talerturer, navn og ekkoforsinkelse, aldri embeddings).
+
+## Beslutninger
+- **To uavhengige opptak** i stedet for én samleenhet med mikrofon og app: enhetsbytte på ett spor avbryter ikke det andre. Vertsklokken binder dem sammen.
+- **Bare tappen i samleenheten.** Med utdataenheten i tillegg kan et headset legge egen mikrofon inn i appsporet.
+- **Prosesslisten oppdateres løpende** på en levende tap. `bundleIDs`/`processRestoreEnabled` (macOS 26) brukes ikke, så minstekravet er macOS 15.
+- **CAF med datastørrelse -1** mens det skrives: gyldig etter krasj. Nytt segment lages bare ved enhetsbytte eller feil, ikke på tid.
+- **Lydtråden** allokerer og låser aldri. Full buffer gir et hull som tidslinjen ser.
+- **Ankre** hvert sekund, midlet i grupper på 30. Avvik over 30 ms mellom pakker er et hull og fylles med stillhet.
+- **Tillatelse til lydopptak** har ikke noe kjent offentlig sjekk-API. Appen varsler derfor ved vedvarende stillhet.
+- `responsibility_get_pid_responsible_for_pid` er ikke offentlig og slås opp dynamisk; appen virker uten.
+- **Signering:** fast sertifikat via SHA-1 i `Config/Signing.xcconfig`, fast bundle-ID `no.hellem.referat`. Ikke endre dem uten grunn; tillatelsene henger på dem.
+
+- **whisper.cpp** er låst til nightly b5907 med sjekksum, fordi v1.9.6 mangler xcframework.
+- **Modeller** kontrolleres med SHA-256 eller Git-hash fra låst revisjon, og flyttes først på plass når alt stemmer.
+- **WhisperKit** får `download: false` og lokal tokenizer. Tokenizeren sjekkes først, for WhisperKit henter den ellers fra nettet.
+- **Språk** velges én gang per møte av den engelske modellen, og avgjør hvilken talemodell som brukes. NB-Whisper gjettet norsk på 15 av 15 engelske klipp og kan ikke brukes til dette.
+- **Modellvalg**, målt på M4 Air med 45 norske FLEURS-klipp og 15 engelske LibriSpeech-klipp (opplest tale, ikke møter):
+
+  | Modell | Norsk | Engelsk |
+  |---|---|---|
+  | NB-Whisper large q5 | 6,6 % (6,9 % med kortet vindu) | 25,6 % |
+  | NB-Whisper turbo | 7,7 %, 3–4 ganger raskere | 96,8 %, oversetter til norsk |
+  | OpenAI large-v3 | 9,6 % | 5,0 % |
+
+- **Biter kuttes ved talerskifte.** Alle modellene mistet hele replikker når flere stemmer lå i samme bit.
+- **`audio_ctx`** i whisper.cpp kortes til replikkens lengde. Testmøtet gikk fra 47 til 17 s.
+- **Ekko:** LocalVQE kjøres bare når ekko er påvist, så opptak med hodetelefoner forblir urørt. Resten merkes `possibleEcho`, skjules og holdes utenfor eksporten, men slettes aldri.
+- **FluidAudio** kjører med `ModelHub.offlineMode`, og diariseringsmodellene lastes direkte med Core ML. Deres egen lasting krever deres egen nedlaster. CC-BY-4.0 krever kreditering; den står i modellvinduet.
+- **Talerinndeling:** `Fa` 0,2, minste innslag 0,3 s og aktivitet 10 %. På 30 utdrag av AMI-møter (engelske, 1–4 talere) ble antallet riktig i 26, mot 18 med FluidAudios standard. Med oppgitt antall ble det riktig i alle 30. `Fa` 0,3 og `stepRatio` 0,1 delte enkeltpersoner i to. Øk `SpeakerSeparator.version` når dette endres.
+- **Talernavn** følger opptaket, ikke transkripsjonen, og oversettes når talerne deles inn på nytt.
+
+## Status
+- Fase 1 (opptak): godkjent av brukeren på denne maskinen. Teams på en annen Mac er ikke bekreftet.
+- Fase 2 (transkripsjon) og fase 3 (diarisering, ekko, retting, eksport): bygget, venter på manuell test. Ekko er bare testet kunstig.
+- Planlagt: 4 stemmeprofiler, 5 innstillinger og sletting.

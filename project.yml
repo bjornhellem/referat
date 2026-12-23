@@ -1,0 +1,40 @@
+name: Referat
+options:
+  bundleIdPrefix: no.hellem
+  deploymentTarget: { macOS: "15.0" }
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
+packages:
+  ReferatCore: { path: ReferatCore }
+targets:
+  Referat:
+    type: application
+    platform: macOS
+    sources: [App]
+    dependencies:
+      - { package: ReferatCore, product: ReferatCore }
+      - { package: ReferatCore, product: ReferatTranscription }
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: no.hellem.referat
+        MARKETING_VERSION: "0.3.1"
+        CURRENT_PROJECT_VERSION: "4"
+        SWIFT_VERSION: "5.0"
+        ENABLE_HARDENED_RUNTIME: YES
+        CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
+    info:
+      path: Config/Info.plist
+      properties:
+        LSUIElement: true
+        CFBundleDisplayName: Referat
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDevelopmentRegion: nb
+        NSMicrophoneUsageDescription: Referat tar opp mikrofonen din som eget spor når du starter et opptak. Lyden blir på denne maskinen.
+        NSAudioCaptureUsageDescription: Referat tar opp lyden fra møteappen du velger når du starter et opptak. Lyden blir på denne maskinen.
+    entitlements:
+      path: Config/Referat.entitlements
+      properties:
+        com.apple.security.device.audio-input: true

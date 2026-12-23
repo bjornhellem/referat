@@ -1,0 +1,5 @@
+// Fast sertifikat, angitt med SHA-1 fordi to sertifikater har samme navn.
+// Byttes det, må tillatelsene kanskje gis på nytt. Utløper 21.12.2027.
+CODE_SIGN_STYLE = Manual
+CODE_SIGN_IDENTITY = BBEFF3666FF81B91D481482756780F2B5836A648
+DEVELOPMENT_TEAM = T2CZ3GSEG5
