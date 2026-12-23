@@ -56,6 +56,76 @@ final class AppModel {
     private var queue: [(info: SessionInfo, model: SpeechModel?, language: SpokenLanguage?, speakers: Int?)] = []
     private var worker: Task<Void, Never>?
 
+    // MARK: Stemmeprofiler
+    let voiceStore = VoiceProfileStore()
+    private(set) var profiles: [VoiceProfile] = []
+    /// Satt når profilfilen finnes, men ikke kan leses.
+    private(set) var profileError: String?
+    /// Likheten som kreves før et navn foreslås.
+    var voiceThreshold = UserDefaults.standard.object(forKey: "voiceThreshold") as? Double ?? VoiceMatcher.defaultThreshold {
+        didSet { UserDefaults.standard.set(voiceThreshold, forKey: "voiceThreshold") }
+    }
+
+    func loadProfiles() {
+        do { profiles = try voiceStore.all().sorted { $0.name.localizedCompare($1.name) == .orderedAscending }; profileError = nil }
+        catch { profiles = []; profileError = error.localizedDescription }
+    }
+
+    func voices(in id: String, transcript: Transcript?) async throws -> [String: Voice] {
+        let p = MeetingProcessor(recordings: store, models: modelStore)
+        return try await Task.detached(priority: .userInitiated) { try await p.voices(id, transcript: transcript) }.value
+    }
+
+    /// Lagrer avtrykket og kobler taleren til profilen. Kalles bare når brukeren har bekreftet hvem det er.
+    /// `profile: nil` oppretter en ny person og krever samtykke.
+    func confirm(speaker: String, in id: String, voice: Voice, profile: VoiceProfile?, name: String = "", consent: VoiceConsent? = nil) throws {
+        guard var a = store.analysis(for: id) else { throw ReferatError("Fant ikke talerne i opptaket") }
+        let person: VoiceProfile
+        if let profile { try voiceStore.confirm(profile.id, voice: voice, sessionID: id); person = profile }
+        else {
+            guard let consent else { throw ReferatError("Stemmen kan ikke lagres uten samtykke") }
+            person = try voiceStore.create(name: name, consent: consent, voice: voice, sessionID: id)
+        }
+        defer { loadProfiles() }
+        a.names[speaker] = person.name
+        a.people = (a.people ?? [:]).merging([speaker: person.id]) { $1 }
+        do { try store.save(a, for: id) } catch {
+            if profile == nil { try? voiceStore.delete(person.id) } else { try? voiceStore.removePrint(person.id, sessionID: id) }
+            throw error
+        }
+    }
+
+    /// Brukeren tok feil: fjerner møtets avtrykk fra profilen og navnet fra taleren.
+    func unlink(speaker: String, in id: String) throws {
+        guard var a = store.analysis(for: id), let person = a.people?[speaker] else { return }
+        try voiceStore.removePrint(person, sessionID: id)
+        defer { loadProfiles() }
+        a.people?[speaker] = nil
+        a.names[speaker] = nil
+        try store.save(a, for: id)
+    }
+
+    func renameProfile(_ id: UUID, to name: String) {
+        do { try voiceStore.rename(id, to: name) } catch { profileError = error.localizedDescription; return }
+        loadProfiles()
+    }
+
+    /// nil sletter alle. Navn i transkripsjoner blir stående, men koblingen til profilen fjernes.
+    func deleteProfile(_ id: UUID?) {
+        do {
+            if let id { try voiceStore.delete(id) } else { try voiceStore.deleteAll() }
+            for s in store.list() {
+                guard var a = store.analysis(for: s.id), let people = a.people else { continue }
+                let left = id == nil ? [:] : people.filter { $0.value != id }
+                guard left.count != people.count else { continue }
+                a.people = left.isEmpty ? nil : left
+                try store.save(a, for: s.id)
+            }
+            loadProfiles()
+        } catch { loadProfiles(); profileError = "Slettingen ble ikke fullført: \(error.localizedDescription)" }
+        transcriptVersion += 1
+    }
+
     var canStart: Bool { selected != nil && recordingSince == nil && !starting }
 
     private init() { sessions = store.list(); refreshModels() }

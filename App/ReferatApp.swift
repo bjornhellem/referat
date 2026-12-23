@@ -25,6 +25,9 @@ struct ReferatApp: App {
         Window("Modeller", id: "models") { ModelsView().environment(model) }
             .defaultSize(width: 580, height: 640)
             .defaultLaunchBehavior(.suppressed)
+        Window("Stemmer", id: "voices") { VoicesView().environment(model) }
+            .defaultSize(width: 560, height: 520)
+            .defaultLaunchBehavior(.suppressed)
         Window("Lydprosesser", id: "diagnostics") { DiagnosticsView() }
             .defaultSize(width: 820, height: 380)
             .defaultLaunchBehavior(.suppressed)

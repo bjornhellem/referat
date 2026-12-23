@@ -33,10 +33,11 @@ Bruk `swift build --disable-keychain`. Uten flagget kan SwiftPM henge på et nø
   - `Transcriber`: Silero VAD → biter på høyst 28 s, kuttet der taleren skifter → motor → nytt forsøk ved løkker eller manglende tekst. Likt for alle motorer.
   - `Echo`: `EchoDetector` (korrelasjon av lydstyrke) og `EchoCanceller` (LocalVQE). `SpeakerSeparator`: FluidAudios offline-diarisering.
   - `Transcript`: datamodell, kobling av ord til taler, `EchoFilter`, `MarkdownExporter`
+  - `VoiceProfiles`: `VoiceProfileStore` (kryptert fil, nøkkel i `Keychain`), `VoiceMatcher` (navneforslag), `Voice` (avtrykk i minnet)
   - `SpeechModel`: modellkatalog med låste revisjoner. `ModelStore`: eneste kode som bruker nettverk.
 - `App/`: SwiftUI, `AppModel` er eneste tilstandseier
 
-Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`mic-000.caf`, og `app-aligned.caf`/`mic-aligned.caf` med lik lengde, `transcript-<modell>.json` per modell, og `analysis.json` (talerturer, navn og ekkoforsinkelse, aldri embeddings).
+Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`mic-000.caf`, og `app-aligned.caf`/`mic-aligned.caf` med lik lengde, `transcript-<modell>.json` per modell, og `analysis.json` (talerturer, navn ekkoforsinkelse og id til bekreftede profiler, aldri embeddings). Profilene ligger i `~/Library/Application Support/Referat/Stemmer/profiler.json`.
 
 ## Beslutninger
 - **To uavhengige opptak** i stedet for én samleenhet med mikrofon og app: enhetsbytte på ett spor avbryter ikke det andre. Vertsklokken binder dem sammen.
@@ -68,7 +69,18 @@ Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`
 - **Talerinndeling:** `Fa` 0,2, minste innslag 0,3 s og aktivitet 10 %. På 30 utdrag av AMI-møter (engelske, 1–4 talere) ble antallet riktig i 26, mot 18 med FluidAudios standard. Med oppgitt antall ble det riktig i alle 30. `Fa` 0,3 og `stepRatio` 0,1 delte enkeltpersoner i to. Øk `SpeakerSeparator.version` når dette endres.
 - **Talernavn** følger opptaket, ikke transkripsjonen, og oversettes når talerne deles inn på nytt.
 
+### Stemmeprofiler
+- **Samtykke** kreves av lagringslaget: `create` tar et `VoiceConsent`, og det finnes ingen annen vei til en ny profil.
+- **Avtrykk lagres bare når brukeren bekrefter** hvem taleren er. Et forslag er ikke en bekreftelse. Navnet kommer ikke inn i transkripsjon eller eksport før det er bekreftet.
+- **Avtrykk for forslag** beregnes i minnet når et opptak åpnes, og bare når det finnes profiler. De skrives aldri til opptaksmappen.
+- **Blandede eller korte avtrykk avvises** (indre likhet under 0,8 eller under 10 s tale). De kan inneholde stemmen til en som ikke har samtykket, og ga de eneste feilforslagene i målingen.
+- **Sletting** krypterer resten med ny nøkkel og sletter den gamle, så gamle kopier av filen ikke kan leses.
+- **En fil som ikke kan låses opp, overskrives aldri.** Bare «Slett alle» fjerner den.
+- **Terskel 0,6.** AMI, 15 profiler, nye møter med samme personer: ingen feil navn ved 0,5–0,7. Kjente talere med nok tale ble foreslått i 18 av 23 tilfeller med lik lyd og 14 av 24 med 16 kbit AAC. Nest beste må ligge 0,1 bak.
+- Bytter du embeddingmodell, må `SpeakerSeparator.voiceModel` endres.
+
 ## Status
 - Fase 1 (opptak): godkjent av brukeren på denne maskinen. Teams på en annen Mac er ikke bekreftet.
-- Fase 2 (transkripsjon) og fase 3 (diarisering, ekko, retting, eksport): bygget, venter på manuell test. Ekko er bare testet kunstig.
-- Planlagt: 4 stemmeprofiler, 5 innstillinger og sletting.
+- Fase 2 (transkripsjon) og fase 3 (diarisering, ekko, retting, eksport): prøvd av brukeren, som er fornøyd. Ekko er bare testet kunstig.
+- Fase 4 (stemmeprofiler): bygget, venter på manuell test. Skjermbildene er ikke prøvd.
+- Planlagt: 5 innstillinger og sletting av lydfiler.

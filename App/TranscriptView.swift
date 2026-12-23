@@ -15,6 +15,10 @@ struct SessionView: View {
     @State private var shown: String?
     @State private var comparing = false
     @State private var showEcho = false
+    @State private var people: [String: UUID] = [:]
+    /// Bare i minnet, og bare mens vinduet er åpent.
+    @State private var voices: [String: Voice] = [:]
+    @State private var enrolling: Enrollment?
     /// Modellvalget som venter på bekreftelse. Ytre nil: ingen venter. Indre nil: automatisk valg.
     @State private var overwriting: SpeechModel??
 
@@ -47,6 +51,13 @@ struct SessionView: View {
         }
         .onAppear(perform: load)
         .onChange(of: model.transcriptVersion) { load() }
+        .task(id: "\(model.transcriptVersion) \(model.profiles.isEmpty)") { await findVoices() }
+        .sheet(item: $enrolling) { e in
+            EnrollView(enrollment: e, profiles: model.profiles.filter { !taken.contains($0.id) }, threshold: model.voiceThreshold) { profile, name, consent in
+                try model.confirm(speaker: e.id, in: session.id, voice: e.voice, profile: profile, name: name, consent: consent)
+                load()
+            }
+        }
         .confirmationDialog("Transkribere på nytt?", isPresented: .init(get: { overwriting != nil }, set: { if !$0 { overwriting = nil } })) {
             Button("Transkriber på nytt", role: .destructive) { if case .some(let m) = overwriting { model.transcribe(session, with: m, speakers: speakerCount) } }
         } message: { Text("Rettelsene du har gjort i denne transkripsjonen, blir borte.") }
@@ -111,8 +122,62 @@ struct SessionView: View {
         else { model.transcribe(session, with: m, speakers: speakerCount) }
     }
 
+    /// Personer som allerede er bekreftet som en taler i dette møtet.
+    private var taken: Set<UUID> { Set(people.values).intersection(model.profiles.map(\.id)) }
+
+    private func findVoices() async {
+        voices = [:]
+        if model.profiles.isEmpty { model.loadProfiles() }
+        guard !model.profiles.isEmpty, model.hasSupport, current != nil else { return }
+        // Uten forslag kan møtet fortsatt brukes, så feil her stopper ingenting.
+        voices = (try? await model.voices(in: session.id, transcript: current)) ?? [:]
+    }
+
+    private func enroll(_ s: String) {
+        Task {
+            do {
+                guard let v = try await model.voices(in: session.id, transcript: current)[s] else { throw ReferatError("Fant ikke stemmen i opptaket") }
+                enrolling = Enrollment(id: s, name: names[s] ?? "", voice: v)
+            } catch { NSAlert(error: error).runModal() }
+        }
+    }
+
+    private func attempt(_ body: () throws -> Void) {
+        do { try body() } catch { NSAlert(error: error).runModal() }
+        load()
+    }
+
+    @ViewBuilder private func voiceStatus(_ s: String, _ match: VoiceMatch?) -> some View {
+        if let id = people[s], let p = model.profiles.first(where: { $0.id == id }) {
+            Menu {
+                Button("Dette er ikke \(p.name). Fjern stemmen fra profilen", role: .destructive) { attempt { try model.unlink(speaker: s, in: session.id) } }
+            } label: { Image(systemName: "checkmark.seal.fill") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("Bekreftet. Stemmen er lagret i profilen til \(p.name).").accessibilityLabel("Bekreftet som \(p.name)")
+        } else {
+            if (names[s] ?? "").isEmpty {
+                switch match {
+                case .suggestion(let id, let name, let score):
+                    Button("\(name)?") {
+                        guard let v = voices[s], let p = model.profiles.first(where: { $0.id == id }) else { return }
+                        attempt { try model.confirm(speaker: s, in: session.id, voice: v, profile: p) }
+                    }
+                    .controlSize(.small)
+                    .help("Stemmen ligner (\(Int(score * 100)) %). Hør først, og klikk bare hvis det stemmer. Da lagres også dette møtets stemmeavtrykk i profilen.")
+                case .unsure: Text("usikker").font(.caption).foregroundStyle(.secondary).help("Ingen profil ligner nok til å foreslå et navn.")
+                case .tooLittleSpeech: Text("for lite tale").font(.caption).foregroundStyle(.secondary)
+                case nil: EmptyView()
+                }
+            }
+            Button { enroll(s) } label: { Image(systemName: "person.wave.2") }
+                .buttonStyle(.borderless).disabled(!model.hasSupport || model.profileError != nil)
+                .help(model.profileError ?? "Lagre stemmen i en profil …").accessibilityLabel("Lagre stemmen i en profil")
+        }
+    }
+
     private func speakerBar(_ t: Transcript) -> some View {
-        ScrollView(.horizontal) {
+        let matches = VoiceMatcher.match(voices.filter { !people.keys.contains($0.key) }, profiles: model.profiles, threshold: model.voiceThreshold, taken: taken)
+        return ScrollView(.horizontal) {
             HStack(spacing: 12) {
                 ForEach(t.speakers, id: \.self) { s in
                     HStack(spacing: 4) {
@@ -125,6 +190,8 @@ struct SessionView: View {
                             .buttonStyle(.borderless).accessibilityLabel("Hør \(Transcript.label(s, track: .app, names: names))")
                         TextField("Taler \(s.dropFirst())", text: .init(get: { names[s] ?? "" }, set: { names[s] = $0; saveNames() }))
                             .textFieldStyle(.roundedBorder).frame(width: 130)
+                            .disabled(people[s].map(taken.contains) ?? false)
+                        voiceStatus(s, matches[s])
                     }
                 }
             }
@@ -137,6 +204,7 @@ struct SessionView: View {
         transcripts = model.store.transcripts(for: session.id)
         let analysis = model.store.analysis(for: session.id)
         names = analysis?.names ?? [:]
+        people = analysis?.people ?? [:]
         speakerCount = analysis?.requestedSpeakers
         if current == nil { shown = transcripts.max { $0.createdAt < $1.createdAt }?.modelID }
         if transcripts.count < 2 { comparing = false }

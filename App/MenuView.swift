@@ -42,6 +42,7 @@ struct MenuView: View {
             HStack {
                 Button("Opptak …") { open("recordings") }
                 Button("Modeller …") { open("models") }
+                Button("Stemmer …") { open("voices") }
                 Button("Lydprosesser …") { open("diagnostics") }
                 Spacer()
                 Button("Avslutt") { NSApp.terminate(nil) }
@@ -49,7 +50,7 @@ struct MenuView: View {
             .buttonStyle(.link)
         }
         .padding(16)
-        .frame(width: 380)
+        .frame(width: 440)
         .onAppear { if model.recordingSince == nil { model.refreshApps() } }
     }
 

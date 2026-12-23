@@ -61,7 +61,9 @@ public struct MeetingProcessor: Sendable {
         // Navn og andre transkripsjoner følger med når talerne er delt inn på nytt.
         let current = recordings.analysis(for: id)
         analysis.names = current?.names ?? [:]
+        analysis.people = current?.people
         if let previous, previous.turns != analysis.turns {
+            analysis.people = nil   // Bekreftelsen gjaldt den gamle inndelingen.
             let map = SpeakerAssigner.mapping(from: previous.turns, to: analysis.turns)
             var names: [String: String] = [:]
             for (old, name) in analysis.names.sorted(by: { $0.key < $1.key }) { if let new = map[old], names[new] == nil { names[new] = name } }
@@ -74,6 +76,15 @@ public struct MeetingProcessor: Sendable {
         try recordings.save(analysis, for: id)
         try recordings.save(t, for: id)
         return t
+    }
+}
+
+extension MeetingProcessor {
+    /// Stemmeavtrykk for talerne i et ferdig møte. Beregnes ved behov og lagres ikke i opptaket.
+    public func voices(_ id: String, transcript: Transcript?) async throws -> [String: Voice] {
+        guard let a = recordings.analysis(for: id), !a.turns.isEmpty else { return [:] }
+        let app = try Transcriber.load(recordings.alignedURL(id, .app))
+        return try await SpeakerSeparator(models: models).voices(in: app, turns: a.turns, segments: transcript?.segments ?? [])
     }
 }
 

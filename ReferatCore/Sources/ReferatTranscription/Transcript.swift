@@ -54,6 +54,8 @@ public struct MeetingAnalysis: Codable, Equatable, Sendable {
     /// Forsinkelsen fra appsporet til mikrofonen når det er ekko.
     public var echoDelay: Double?
     public var names: [String: String] = [:]
+    /// Talere brukeren har bekreftet mot en stemmeprofil. Bare profilens id, aldri avtrykket.
+    public var people: [String: UUID]?
     /// `SpeakerSeparator.version` da turene ble laget. Mangler i de eldste opptakene.
     public var separatorVersion: Int?
 

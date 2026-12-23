@@ -56,6 +56,49 @@ public struct SpeakerSeparator {
         return Self.number(result.segments.map { .init(speaker: $0.speakerId, start: Double($0.startTimeSeconds), end: Double($0.endTimeSeconds)) })
     }
 
+    /// Endres når modellen bak stemmeavtrykkene byttes.
+    static let voiceModel = "community-1"
+    /// Kortere innslag gir upålitelige avtrykk.
+    static let minSpan = 1.5
+    /// Nok tale til et stabilt avtrykk, uten at lange møter tar lang tid.
+    static let maxVoiceSeconds = 180.0
+
+    /// Ett stemmeavtrykk per taler. `segments` er replikkene brukeren kan ha flyttet til en annen taler; de holdes utenfor.
+    public func voices(in samples: [Float], turns: [SpeakerTurn], segments: [Transcript.Segment] = []) async throws -> [String: Voice] {
+        let manager = OfflineDiarizerManager(config: OfflineDiarizerConfig())
+        manager.initialize(models: models)
+        let source = ArrayAudioSampleSource(samples: samples)
+        let length = Double(samples.count) / Transcriber.rate
+        var out: [String: Voice] = [:]
+        for (speaker, spans) in Self.cleanSpans(turns, segments: segments) {
+            var picked: [Range<Double>] = [], total = 0.0
+            for s in spans.sorted(by: { $0.upperBound - $0.lowerBound > $1.upperBound - $1.lowerBound }) where total < Self.maxVoiceSeconds && s.upperBound <= length {
+                picked.append(s); total += s.upperBound - s.lowerBound
+            }
+            guard !picked.isEmpty else { out[speaker] = .empty; continue }
+            try Task.checkCancellation()
+            let vectors = try await manager.embedSpans(audioSource: source, spans: picked)
+            out[speaker] = Voice(spans: zip(vectors, picked).map { ($0, $1.upperBound - $1.lowerBound) }) ?? .empty
+        }
+        return out
+    }
+
+    /// Talerens turer, uten tid der en replikk er flyttet til en annen.
+    static func cleanSpans(_ turns: [SpeakerTurn], segments: [Transcript.Segment]) -> [String: [Range<Double>]] {
+        var out: [String: [Range<Double>]] = [:]
+        for t in turns {
+            var parts = [t.start..<max(t.start, t.end)]
+            for s in segments where s.track == .app && s.speaker != nil && s.speaker != t.speaker && s.end > s.start {
+                parts = parts.flatMap { p -> [Range<Double>] in
+                    guard s.start < p.upperBound, s.end > p.lowerBound else { return [p] }
+                    return [p.lowerBound..<max(p.lowerBound, s.start), min(p.upperBound, s.end)..<p.upperBound]
+                }
+            }
+            out[t.speaker, default: []] += parts.filter { $0.upperBound - $0.lowerBound >= minSpan }
+        }
+        return out
+    }
+
     /// Nummererer talerne i den rekkefølgen de først snakker.
     static func number(_ turns: [SpeakerTurn]) -> [SpeakerTurn] {
         var ids: [String: String] = [:]
