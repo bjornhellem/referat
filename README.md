@@ -13,13 +13,13 @@ Krever Apple Silicon (M1 eller nyere) og macOS 15 eller nyere.
 1. Last ned DMG-filen fra [siste utgave](https://github.com/bjornhellem/referat/releases/latest).
 2. Åpne den og dra Referat til Programmer.
 3. Åpne Referat. Ikonet legger seg i menylinjen.
-4. Åpne «Modeller …» og last ned en talemodell (rundt 1 GB).
+4. Åpne «Modeller» og last ned en talemodell (rundt 1 GB).
 
 macOS spør om tilgang til mikrofon og lydopptak første gang du starter et opptak. Si fra til de andre i møtet før du tar opp.
 
 ## Oppdatere
 
-Velg «Om …» i menyen og «Se etter oppdateringer …». Du kan også la appen se etter nye versjoner selv. Hver oppdatering er signert, og appen avviser den hvis signaturen ikke stemmer.
+Velg «Om Referat» i menyen og «Se etter oppdateringer …». Du kan også la appen se etter nye versjoner selv. Hver oppdatering er signert, og appen avviser den hvis signaturen ikke stemmer.
 
 ## Personvern
 

@@ -46,25 +46,50 @@ struct MenuView: View {
                 Button { updater.check() } label: { Label("Versjon \(version) er klar …", systemImage: "arrow.down.circle") }
             }
             Divider()
-            HStack {
-                Button("Opptak …") { open("recordings") }
-                Button("Modeller …") { open("models") }
-                Button("Stemmer …") { open("voices") }
-                Button("Lydprosesser …") { open("diagnostics") }
-                Button("Om …") { open("about") }
-                Spacer()
-                Button("Avslutt") { NSApp.terminate(nil) }
+            VStack(spacing: 0) {
+                MenuRow(title: "Opptak", symbol: "list.bullet") { open("recordings") }
+                MenuRow(title: "Stemmer", symbol: "person.2") { open("voices") }
+                MenuRow(title: "Modeller", symbol: "square.and.arrow.down") { open("models") }
             }
-            .buttonStyle(.link)
+            .padding(.horizontal, -8)
+            Divider()
+            VStack(spacing: 0) {
+                MenuRow(title: "Om Referat", symbol: "info.circle") { open("about") }
+                MenuRow(title: "Avslutt", symbol: "power") { NSApp.terminate(nil) }
+            }
+            .padding(.horizontal, -8)
         }
         .padding(16)
-        .frame(width: 440)
+        .frame(width: 300)
         .onAppear { if model.recordingSince == nil { model.refreshApps() } }
     }
 
     private func open(_ id: String) {
         openWindow(id: id)
         NSApp.activate()
+    }
+}
+
+/// En rad som ser ut som i en vanlig Mac-meny.
+private struct MenuRow: View {
+    let title: String
+    let symbol: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Image(systemName: symbol).frame(width: 18).foregroundStyle(.secondary)
+                Text(title)
+                Spacer()
+            }
+            .padding(.horizontal, 8).padding(.vertical, 5)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(hovering ? AnyShapeStyle(.quaternary) : AnyShapeStyle(.clear), in: RoundedRectangle(cornerRadius: 6))
+        .onHover { hovering = $0 }
     }
 }
 

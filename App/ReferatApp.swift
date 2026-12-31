@@ -29,7 +29,7 @@ struct ReferatApp: App {
             .defaultSize(width: 560, height: 520)
             .defaultLaunchBehavior(.suppressed)
         Window("Om Referat", id: "about") { AboutView() }
-            .defaultSize(width: 460, height: 340)
+            .defaultSize(width: 460, height: 420)
             .defaultLaunchBehavior(.suppressed)
         Window("Lydprosesser", id: "diagnostics") { DiagnosticsView() }
             .defaultSize(width: 820, height: 380)

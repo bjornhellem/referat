@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct AboutView: View {
+    @Environment(\.openWindow) private var openWindow
     @State private var updater = Updater.shared
     private let licenses = Bundle.main.url(forResource: "Tredjepartslisenser", withExtension: "txt")
 
@@ -19,8 +20,14 @@ struct AboutView: View {
                 Text("Nye versjoner hentes fra GitHub, og signaturen kontrolleres før de installeres. Lyd, tekst og stemmeprofiler sendes aldri.")
                     .foregroundStyle(.secondary)
             }
-            if let licenses {
-                Section { Button("Vis lisenser for programvaren appen bygger på") { NSWorkspace.shared.open(licenses) } }
+            Section {
+                Button("Lydprosesser …") { openWindow(id: "diagnostics") }
+                if let licenses {
+                    Button("Lisenser for programvaren appen bygger på") { NSWorkspace.shared.open(licenses) }
+                }
+            } footer: {
+                Text("«Lydprosesser» viser hvilke apper macOS melder at bruker lyd, og er til hjelp hvis en app ikke blir tatt opp.")
+                    .foregroundStyle(.secondary)
             }
         }
         .formStyle(.grouped)
