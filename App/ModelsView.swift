@@ -48,7 +48,7 @@ struct ModelsView: View {
                     Text("Engelsk").tag(SpokenLanguage?.some(.english))
                 }
             } footer: {
-                Text("Nye opptak transkriberes automatisk når modellene er lastet ned. Nettverk brukes bare til å laste ned modeller.")
+                Text("Nye opptak transkriberes automatisk når modellene er lastet ned. Nettverk brukes bare til å hente modeller og nye versjoner av appen.")
                     .foregroundStyle(.secondary)
             }
         }

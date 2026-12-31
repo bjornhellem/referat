@@ -26,5 +26,21 @@
 	<string>Referat tar opp lyden fra møteappen du velger når du starter et opptak. Lyden blir på denne maskinen.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Referat tar opp mikrofonen din som eget spor når du starter et opptak. Lyden blir på denne maskinen.</string>
+	<key>SUAllowsAutomaticUpdates</key>
+	<false/>
+	<key>SUAllowsPackageUpdates</key>
+	<false/>
+	<key>SUEnableSystemProfiling</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>$(REFERAT_FEED)</string>
+	<key>SUPublicEDKey</key>
+	<string>mVVhnR9FpstIFFQJSTXrRNnIpQupVPoFQ+v5QUBfX0g=</string>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>

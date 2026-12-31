@@ -8,6 +8,7 @@ configFiles:
   Release: Config/Signing.xcconfig
 packages:
   ReferatCore: { path: ReferatCore }
+  Sparkle: { url: "https://github.com/sparkle-project/Sparkle", exactVersion: 2.11.2 }
 targets:
   Referat:
     type: application
@@ -16,11 +17,15 @@ targets:
     dependencies:
       - { package: ReferatCore, product: ReferatCore }
       - { package: ReferatCore, product: ReferatTranscription }
+      - { package: Sparkle }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: no.hellem.referat
-        MARKETING_VERSION: "0.4"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "0.5"
+        CURRENT_PROJECT_VERSION: "6"
+        ARCHS: arm64
+        # Settes av scripts/release.sh. Tom i det daglige bygget, som da ikke oppdaterer seg selv.
+        REFERAT_FEED: ""
         SWIFT_VERSION: "5.0"
         ENABLE_HARDENED_RUNTIME: YES
         CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
@@ -32,6 +37,15 @@ targets:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: nb
+        # Sparkle: versjonslisten og hver utgave må være signert med EdDSA-nøkkelen, og sjekkes før utpakking.
+        SUFeedURL: $(REFERAT_FEED)
+        SUPublicEDKey: mVVhnR9FpstIFFQJSTXrRNnIpQupVPoFQ+v5QUBfX0g=
+        SUVerifyUpdateBeforeExtraction: true
+        SURequireSignedFeed: true
+        SURequireFeedBundleIdentifier: true
+        SUAllowsPackageUpdates: false
+        SUAllowsAutomaticUpdates: false
+        SUEnableSystemProfiling: false
         NSMicrophoneUsageDescription: Referat tar opp mikrofonen din som eget spor når du starter et opptak. Lyden blir på denne maskinen.
         NSAudioCaptureUsageDescription: Referat tar opp lyden fra møteappen du velger når du starter et opptak. Lyden blir på denne maskinen.
     entitlements:

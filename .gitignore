@@ -3,3 +3,4 @@ dist/
 .build/
 *.xcodeproj/
 .DS_Store
+build-release/

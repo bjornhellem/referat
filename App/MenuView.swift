@@ -4,6 +4,7 @@ import SwiftUI
 struct MenuView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openWindow) private var openWindow
+    @State private var updater = Updater.shared
 
     var body: some View {
         @Bindable var model = model
@@ -38,12 +39,19 @@ struct MenuView: View {
             if let error = model.error {
                 Text(error).foregroundStyle(.red).font(.callout).fixedSize(horizontal: false, vertical: true)
             }
+            if updater.waiting {
+                Text("Oppdateringen installeres når opptak og transkribering er ferdig.")
+                    .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            } else if let version = updater.available {
+                Button { updater.check() } label: { Label("Versjon \(version) er klar …", systemImage: "arrow.down.circle") }
+            }
             Divider()
             HStack {
                 Button("Opptak …") { open("recordings") }
                 Button("Modeller …") { open("models") }
                 Button("Stemmer …") { open("voices") }
                 Button("Lydprosesser …") { open("diagnostics") }
+                Button("Om …") { open("about") }
                 Spacer()
                 Button("Avslutt") { NSApp.terminate(nil) }
             }

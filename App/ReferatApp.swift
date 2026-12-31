@@ -28,6 +28,9 @@ struct ReferatApp: App {
         Window("Stemmer", id: "voices") { VoicesView().environment(model) }
             .defaultSize(width: 560, height: 520)
             .defaultLaunchBehavior(.suppressed)
+        Window("Om Referat", id: "about") { AboutView() }
+            .defaultSize(width: 460, height: 340)
+            .defaultLaunchBehavior(.suppressed)
         Window("Lydprosesser", id: "diagnostics") { DiagnosticsView() }
             .defaultSize(width: 820, height: 380)
             .defaultLaunchBehavior(.suppressed)
@@ -51,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             exit(0)
         }
         AppModel.shared.recoverInterrupted()
+        Updater.shared.start()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppModel.shared.systemDidWake() }
         }

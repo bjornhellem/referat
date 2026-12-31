@@ -3,7 +3,7 @@
 Menylinjeapp for macOS (Swift/SwiftUI) som tar opp møter og transkriberer dem lokalt etterpå. Personlig bruk. Brukeren skriver norsk; all tekst i appen er på norsk.
 
 ## Ufravikelig
-- Lyd, tekst og stemmeprofiler forlater aldri maskinen. Nettverk brukes kun til nedlasting av modeller.
+- Lyd, tekst og stemmeprofiler forlater aldri maskinen. Nettverk brukes kun til å hente modeller og nye versjoner av appen.
 - Opptak startes alltid manuelt og skal være godt synlig.
 - Én fase om gangen: bygg, tester, manuell testliste, og stopp for godkjenning.
 - Sjekk gjeldende dokumentasjon for API-er, pakker, modeller og lisenser. Ikke stol på hukommelsen.
@@ -11,7 +11,8 @@ Menylinjeapp for macOS (Swift/SwiftUI) som tar opp møter og transkriberer dem l
 ## Kommandoer
 - `scripts/build.sh` genererer Xcode-prosjektet, bygger og signerer `build/Build/Products/Release/Referat.app`
 - `scripts/test.sh [--filter navn]` kjører testene i `ReferatCore`
-- `scripts/package.sh` lager `dist/Referat.zip` til en annen Mac
+- `scripts/package.sh` lager `dist/Referat.zip` til en annen Mac (utviklingssertifikat, gir advarsel hos andre)
+- `scripts/release.sh` lager notarisert DMG og signert `appcast.xml` i `dist/<versjon>/`. `scripts/publish.sh` legger nøyaktig de filene ut på GitHub. Publiser bare når brukeren ber om det.
 - `cd ReferatCore && swift run referat-probe` lister lydprosesser. Med `<app> <sekunder> <mappe>` tas appen opp uten mikrofon.
 
 - `referat-transcribe download|file|wer …` (i `ReferatCore/.build/out/Products/Release/`) laster ned modeller og måler ordfeilrate, tid og minne
@@ -34,8 +35,8 @@ Bruk `swift build --disable-keychain`. Uten flagget kan SwiftPM henge på et nø
   - `Echo`: `EchoDetector` (korrelasjon av lydstyrke) og `EchoCanceller` (LocalVQE). `SpeakerSeparator`: FluidAudios offline-diarisering.
   - `Transcript`: datamodell, kobling av ord til taler, `EchoFilter`, `MarkdownExporter`
   - `VoiceProfiles`: `VoiceProfileStore` (kryptert fil, nøkkel i `Keychain`), `VoiceMatcher` (navneforslag), `Voice` (avtrykk i minnet)
-  - `SpeechModel`: modellkatalog med låste revisjoner. `ModelStore`: eneste kode som bruker nettverk.
-- `App/`: SwiftUI, `AppModel` er eneste tilstandseier
+  - `SpeechModel`: modellkatalog med låste revisjoner. `ModelStore`: eneste kode som bruker nettverk, utenom Sparkle.
+- `App/`: SwiftUI, `AppModel` eier tilstanden. `Updater` eier oppdateringene.
 
 Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`mic-000.caf`, og `app-aligned.caf`/`mic-aligned.caf` med lik lengde, `transcript-<modell>.json` per modell, og `analysis.json` (talerturer, navn ekkoforsinkelse og id til bekreftede profiler, aldri embeddings). Profilene ligger i `~/Library/Application Support/Referat/Stemmer/profiler.json`.
 
@@ -79,8 +80,20 @@ Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`
 - **Terskel 0,6.** AMI, 15 profiler, nye møter med samme personer: ingen feil navn ved 0,5–0,7. Kjente talere med nok tale ble foreslått i 18 av 23 tilfeller med lik lyd og 14 av 24 med 16 kbit AAC. Nest beste må ligge 0,1 bak.
 - Bytter du embeddingmodell, må `SpeakerSeparator.voiceModel` endres.
 
+### Utgivelse og oppdatering
+- **Repoet er offentlig.** Legg aldri inn hemmeligheter, opptak eller møtetekst.
+- **To sertifikater:** det daglige bygget beholder utviklingssertifikatet, utgaver bruker Developer ID. Bytter en Mac mellom dem, kan macOS spørre om tillatelser og nøkkelring på nytt.
+- **Sparkle** 2.11.2 eller nyere; eldre har kjente sikkerhetshull. Sjekk nye sikkerhetsvarsler før hver utgave.
+- **Signert versjonsliste og DMG** (EdDSA), kontrollert før utpakking og bundet til bundle-ID-en. En overtatt GitHub-konto er dermed ikke nok til å sende ut en falsk oppdatering.
+- **Sparkle-nøkkelen** ligger bare i nøkkelringen, konto `referat`. Går den tapt, kan nøkkelen byttes med en notarisert DMG signert med samme Developer ID; derfor DMG og ikke zip.
+- **Ingen installasjon uten klikk**, og omstarten venter til opptak og transkribering er ferdig (`AppModel.isWorking`).
+- **Det daglige bygget** har tom `SUFeedURL` og oppdaterer aldri seg selv.
+- Sparkles hjelpeprogrammer signeres på nytt i `release.sh`, for Xcode signerer bare rammeverket ytterst.
+- `App/Tredjepartslisenser.txt` må oppdateres når en pakke byttes eller legges til.
+
 ## Status
 - Fase 1 (opptak): godkjent av brukeren på denne maskinen. Teams på en annen Mac er ikke bekreftet.
 - Fase 2 (transkripsjon) og fase 3 (diarisering, ekko, retting, eksport): prøvd av brukeren, som er fornøyd. Ekko er bare testet kunstig.
 - Fase 4 (stemmeprofiler): bygget, venter på manuell test. Skjermbildene er ikke prøvd.
+- Utgivelse med oppdatering i appen (0.5): lagt til utenom fasene, på forespørsel.
 - Planlagt: 5 innstillinger og sletting av lydfiler.

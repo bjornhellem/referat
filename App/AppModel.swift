@@ -126,6 +126,8 @@ final class AppModel {
         transcriptVersion += 1
     }
 
+    /// Sann når en omstart ville avbrutt et opptak eller arbeid med et møte.
+    var isWorking: Bool { recordingSince != nil || starting || busy != nil || worker != nil }
     var canStart: Bool { selected != nil && recordingSince == nil && !starting }
 
     private init() { sessions = store.list(); refreshModels() }
