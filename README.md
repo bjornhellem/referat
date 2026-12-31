@@ -29,4 +29,6 @@ Lyd, tekst og stemmeprofiler forlater aldri maskinen. Nettverk brukes bare til �
 
 Krever Xcode og [XcodeGen](https://github.com/yonaskolb/XcodeGen). Sett ditt eget sertifikat i `Config/Signing.xcconfig` og kjør `scripts/build.sh`.
 
-Lisensene til programvaren appen bygger på, står i [App/Tredjepartslisenser.txt](App/Tredjepartslisenser.txt).
+## Lisens
+
+Koden er lisensiert under [MIT](LICENSE). Lisensene til programvaren appen bygger på, står i [App/Tredjepartslisenser.txt](App/Tredjepartslisenser.txt).
