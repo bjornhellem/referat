@@ -21,8 +21,9 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: no.hellem.referat
-        MARKETING_VERSION: "0.5"
-        CURRENT_PROJECT_VERSION: "6"
+        MARKETING_VERSION: "0.5.1"
+        CURRENT_PROJECT_VERSION: "7"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         ARCHS: arm64
         # Settes av scripts/release.sh. Tom i det daglige bygget, som da ikke oppdaterer seg selv.
         REFERAT_FEED: ""

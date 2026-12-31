@@ -89,6 +89,7 @@ Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`
 - **Ingen installasjon uten klikk**, og omstarten venter til opptak og transkribering er ferdig (`AppModel.isWorking`).
 - **Det daglige bygget** har tom `SUFeedURL` og oppdaterer aldri seg selv.
 - Sparkles hjelpeprogrammer signeres på nytt i `release.sh`, for Xcode signerer bare rammeverket ytterst.
+- **Appikonet** tegnes av `xcrun swift scripts/icon.swift`. SF Symbols er ikke tillatt i appikoner. Nyere macOS legger det på en plate selv om bakgrunnen er gjennomsiktig.
 - `App/Tredjepartslisenser.txt` må oppdateres når en pakke byttes eller legges til.
 
 ## Status
