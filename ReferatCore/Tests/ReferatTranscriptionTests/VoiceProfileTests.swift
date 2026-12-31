@@ -23,14 +23,15 @@ private func voice(_ x: Float, _ y: Float, _ z: Float = 0, seconds: Double = 30,
     @Test func lagrerKryptertOgLeserTilbake() throws {
         defer { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
         #expect(try store.all().isEmpty && vault.keys.isEmpty)
-        let p = try store.create(name: " Kari Nordmann ", consent: consent, voice: voice(1, 0), sessionID: "m1")
+        let p = try store.create(name: " Kari Nordmann ", consent: consent, voice: voice(1, 0), sessionID: "opptak-1")
         try store.confirm(p.id, voice: voice(1, 1), sessionID: "m2")
         try store.confirm(p.id, voice: voice(0, 1), sessionID: "m2")   // erstatter, legger ikke til
         let read = try store.all()
         #expect(read.count == 1 && read[0].name == "Kari Nordmann" && read[0].consent.note == "muntlig")
-        #expect(read[0].prints.map(\.sessionID) == ["m1", "m2"] && read[0].prints[1].vector == [0, 1, 0])
+        #expect(read[0].prints.map(\.sessionID) == ["opptak-1", "m2"] && read[0].prints[1].vector == [0, 1, 0])
         let raw = String(decoding: try Data(contentsOf: url), as: UTF8.self)
-        #expect(!raw.contains("Kari") && !raw.contains("vector") && !raw.contains("m1"))
+        // Lang id med bindestrek: korte tekster kan dukke opp tilfeldig i base64.
+        #expect(!raw.contains("Kari") && !raw.contains("vector") && !raw.contains("opptak-1"))
         #expect(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int == 0o600)
     }
 
