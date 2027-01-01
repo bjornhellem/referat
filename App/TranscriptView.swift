@@ -21,12 +21,30 @@ struct SessionView: View {
     @State private var enrolling: Enrollment?
     /// Når lyden slettes automatisk.
     @State private var deadline: Date?
+    /// Om avspilleren bruker den rensede lyden.
+    @State private var clean: Bool
     /// Modellvalget som venter på bekreftelse. Ytre nil: ingen venter. Indre nil: automatisk valg.
     @State private var overwriting: SpeechModel??
 
     init(session: SessionInfo, directory: URL) {
         self.session = session
-        _player = State(initialValue: Player(directory: session.hasAudio ? directory : nil, tracks: session.app.tracks))
+        let clean = Self.playsClean(session)
+        _clean = State(initialValue: clean)
+        _player = State(initialValue: Player(directory: session.hasAudio ? directory : nil, tracks: session.app.tracks, clean: clean))
+    }
+
+    private static func playsClean(_ s: SessionInfo) -> Bool { s.removeNoise == true && s.hasAudio && AppModel.shared.store.hasCleanAudio(s) }
+
+    /// Bytter mellom renset og original lyd uten å miste stedet i møtet.
+    private func refreshPlayer() {
+        let want = Self.playsClean(session)
+        guard session.hasAudio, want != clean else { return }
+        let old = player, was = old.isPlaying
+        old.pause()
+        let new = Player(directory: model.store.directory(session.id), tracks: session.app.tracks, clean: want)
+        new.time = old.time; new.volume = old.volume
+        player = new; clean = want
+        if was { new.play() }
     }
 
     private var current: Transcript? { transcripts.first { $0.modelID == shown } }
@@ -57,11 +75,11 @@ struct SessionView: View {
                 .frame(maxHeight: .infinity)
             }
         }
-        .onAppear { load(); model.openSession = session.id }
+        .onAppear { load(); model.openSession = session.id; model.cleanAudio(session) }
         .onDisappear { if model.openSession == session.id { model.openSession = nil } }
         .onChange(of: session.hasAudio) { player.pause(); player = Player(directory: nil) }
-        .onChange(of: model.transcriptVersion) { load() }
-        .onChange(of: session) { deadline = model.audioDeadline(session) }
+        .onChange(of: model.transcriptVersion) { load(); refreshPlayer() }
+        .onChange(of: session) { deadline = model.audioDeadline(session); refreshPlayer() }
         .onChange(of: model.audioRetention) { deadline = model.audioDeadline(session) }
         .task(id: "\(model.transcriptVersion) \(model.profiles.isEmpty)") { await findVoices() }
         .sheet(item: $enrolling) { e in
@@ -77,6 +95,14 @@ struct SessionView: View {
 
     private var retention: some View {
         HStack {
+            Toggle("Fjern bakgrunnsstøy", isOn: .init(get: { session.removeNoise == true }, set: { model.setRemoveNoise($0, for: session.id) }))
+                .disabled(model.cleaning != nil || model.isQueued(session.id))
+                .help("Demper støy og løfter fram svake stemmer i avspillingen. Neste gang du transkriberer, løftes svake stemmer også for talemodellen. Originallyden beholdes.")
+            if let c = model.cleaning, c.id == session.id {
+                ProgressView(value: c.progress).frame(width: 100).accessibilityLabel("Fjerner støy")
+                Button("Avbryt") { model.cancelCleaning() }.controlSize(.small)
+            }
+            Spacer().frame(width: 16)
             Toggle("Behold lyden", isOn: .init(get: { session.keepAudio == true }, set: { model.setKeepAudio($0, for: session.id) }))
                 .help("Unntar møtet fra automatisk sletting av lyd, som velges i Innstillinger.")
             if let deadline { Text("Slettes \(deadline.formatted(date: .long, time: .omitted))").font(.callout).foregroundStyle(.secondary) }
@@ -125,7 +151,7 @@ struct SessionView: View {
                     Divider()
                     ForEach(SpeechModel.all.filter(model.installed.contains)) { m in Button("Med \(m.name)") { start(m) } }
                 }
-                .fixedSize().disabled(hint != nil).help(hint ?? "")
+                .fixedSize().disabled(hint != nil || model.cleaning?.id == session.id).help(hint ?? "")
             }
             Menu("Eksporter") {
                 Button("Lagre som Markdown …", action: export)

@@ -75,6 +75,12 @@ Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`
 - Mikrofonlyden går gjennom samme løype som appsporet ellers gjør. Replikkene lagres derfor med `track: .app`, og ingen blir «Meg». Ekkosjekken hoppes over.
 - Valget nullstilles etter opptaket, så neste nettmøte ikke blir tatt opp uten de andre.
 
+### Fjern bakgrunnsstøy
+- Valgfritt per møte (`SessionInfo.removeNoise`), av som standard. `SpeechEnhancer` lager `<spor>-clean.caf` til avspilling og `<spor>-gain.json` med forsterkningen per 100 ms. Begge slettes med lyden. Originalen røres aldri.
+- **Teksten lages aldri fra renset lyd.** Målt med NB-Whisper turbo på 12 norske klipp med syntetisk stemme og kunstig støy, ordfeil original → Apples isolering: vifte 5 dB 21 → 32 %, prat 10 dB 14 → 41 %. Blandinger på 50 og 80 % var heller ikke bedre. LocalVQE visket ut en hel taler i vifteprøven.
+- **Svake stemmer løftes i originalen** før talemodellen. 25 dB svakere tale ga 5,2 % feil mot 2,6 % løftet i stille, 25,8 mot 14,2 % med prat, ingen gevinst med vifte. Talerinndeling og stemmeavtrykk bruker urørt lyd.
+- `AUSoundIsolation` er innebygd i macOS og trenger ingen nedlasting. Standardmodellen ga mindre feil enn «HighQualityVoice».
+
 ### Stemmeprofiler
 - **Samtykke** kreves av lagringslaget: `create` tar et `VoiceConsent`, og det finnes ingen annen vei til en ny profil.
 - **Avtrykk lagres bare når brukeren bekrefter** hvem taleren er. Et forslag er ikke en bekreftelse. Navnet kommer ikke inn i transkripsjon eller eksport før det er bekreftet.
@@ -109,4 +115,5 @@ Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`
 - Fase 4 (stemmeprofiler): bygget, venter på manuell test. Skjermbildene er ikke prøvd.
 - Utgivelse med oppdatering i appen (0.5): lagt til utenom fasene, på forespørsel.
 - Bare mikrofon (0.6): bygget på forespørsel, venter på manuell test. Talerinndeling med ekte romlyd er ikke målt.
+- Fjern bakgrunnsstøy (0.7): bygget på forespørsel, venter på manuell test. Bare målt med kunstig støy.
 - Fase 5 (innstillinger og sletting av lyd, 0.6): bygget, venter på manuell test.

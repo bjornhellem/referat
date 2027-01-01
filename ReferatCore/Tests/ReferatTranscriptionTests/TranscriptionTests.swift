@@ -158,3 +158,40 @@ import Testing
         #expect(store.list().first?.hasAudio == true && store.list().first?.keepAudio == nil)
     }
 }
+
+@Suite struct SpeechEnhancerTests {
+    @Test func løfterSvakTaleOgHolderPauserIRo() {
+        // Sterk tale, pause, svak tale.
+        let g = SpeechEnhancer.gains([Float](repeating: 0.16, count: 20) + [Float](repeating: 0, count: 20) + [Float](repeating: 0.016, count: 20))
+        #expect(abs(g[5] - 0.5) < 0.01 && abs(g[30] - 0.5) < 0.01 && abs(g[55] - 5) < 0.01)
+        #expect(SpeechEnhancer.gains([Float](repeating: 0.002, count: 9)).allSatisfy { $0 <= SpeechEnhancer.maxGain })
+        #expect(SpeechEnhancer.gains([0, 0]) == [1, 1])
+        #expect(abs(SpeechEnhancer.limit(5)) <= 1 && SpeechEnhancer.limit(-0.5) == -0.5)
+        // 16 kHz følger samme tidslinje som kurven på 48 kHz.
+        let out = SpeechEnhancer.lift([Float](repeating: 0.01, count: 96_000), g)
+        #expect(abs(out[8_000] - 0.005) < 0.0005 && abs(out[88_000] - 0.05) < 0.001)
+    }
+
+    @Test func renserUtenÅEndreOriginalenOgSlettesMedLyden() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "referat-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = RecordingStore(root: root)
+        var info = try store.create(app: .microphone, removeNoise: true)
+        info.state = .ready; try store.save(info)
+        let original = store.alignedURL(info.id, .mic)
+        let w = try CAFWriter(url: original, sampleRate: 48_000)
+        let noise = (0..<100_001).map { _ in Int16.random(in: -300...300) }
+        try noise.withUnsafeBufferPointer { try w.append($0) }; try w.close()
+        let before = try Data(contentsOf: original)
+        #expect(!store.hasCleanAudio(info))
+        try store.cleanAudio(info)
+        #expect(store.hasCleanAudio(info) && store.info(info.id)?.removeNoise == true)
+        let clean = try CAFReader(url: store.cleanURL(info.id, .mic))
+        #expect(clean.frames == 100_001)
+        func level(_ s: UnsafeBufferPointer<Int16>) -> Double { (s[48_000...].reduce(0.0) { $0 + Double($1) * Double($1) } / Double(s.count - 48_000)).squareRoot() }
+        #expect(clean.withSamples(level) < noise.withUnsafeBufferPointer(level) / 3)
+        #expect(try Data(contentsOf: original) == before)
+        try store.deleteAudio(info)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: store.directory(info.id).path) == ["session.json"])
+    }
+}

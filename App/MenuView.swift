@@ -28,6 +28,8 @@ struct MenuView: View {
                         Text(model.playing.contains(app) ? "\(app.name) (spiller lyd)" : app.name).tag(TargetApp?.some(app))
                     }
                 }
+                Toggle("Fjern bakgrunnsstøy", isOn: $model.removeNoise)
+                    .help("Demper støy og løfter fram svake stemmer etter opptaket. Originallyden beholdes, og du kan endre valget for hvert møte.")
                 Button { Task { await model.start() } } label: { Label("Start opptak", systemImage: "record.circle").frame(maxWidth: .infinity) }
                     .controlSize(.large).buttonStyle(.borderedProminent).disabled(!model.canStart)
             }

@@ -5,6 +5,7 @@ Menylinjeapp for Mac som tar opp møter og transkriberer dem på maskinen etterp
 - Tar opp lyden fra møteappen du velger, og mikrofonen som eget spor
 - Kan også ta opp bare mikrofonen når møtet er i rommet, og skille dem som snakker
 - Skiller talerne fra hverandre og kan foreslå navn på stemmer du har lagret med samtykke
+- Kan fjerne bakgrunnsstøy og løfte fram svake stemmer
 - Lar deg rette teksten, spille av lyden og eksportere til Markdown
 
 ## Installere

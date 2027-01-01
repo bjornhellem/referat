@@ -11,6 +11,8 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     public var recovered = false
     /// Brukeren har unntatt møtet fra automatisk sletting av lyd.
     public var keepAudio: Bool?
+    /// Brukeren har valgt å fjerne bakgrunnsstøy i dette møtet.
+    public var removeNoise: Bool?
     /// Satt når lydfilene er slettet. Teksten finnes fortsatt.
     public var audioDeletedAt: Date?
     public var hasAudio: Bool { audioDeletedAt == nil }
@@ -23,10 +25,11 @@ public struct RecordingStore: Sendable {
 
     public func directory(_ id: String) -> URL { root.appending(path: id, directoryHint: .isDirectory) }
 
-    public func create(app: TargetApp, now: Date = .now) throws -> SessionInfo {
+    public func create(app: TargetApp, removeNoise: Bool = false, now: Date = .now) throws -> SessionInfo {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX"); f.dateFormat = "yyyy-MM-dd_HHmmss"
-        let info = SessionInfo(id: f.string(from: now) + "_" + UUID().uuidString.prefix(4), startedAt: now, app: app, state: .recording)
+        var info = SessionInfo(id: f.string(from: now) + "_" + UUID().uuidString.prefix(4), startedAt: now, app: app, state: .recording)
+        if removeNoise { info.removeNoise = true }
         try FileManager.default.createDirectory(at: directory(info.id), withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         try save(info)
@@ -63,7 +66,7 @@ public struct RecordingStore: Sendable {
 
     private func audioFiles(_ id: String) throws -> [URL] {
         try FileManager.default.contentsOfDirectory(at: directory(id), includingPropertiesForKeys: [.totalFileAllocatedSizeKey])
-            .filter { $0.pathExtension == "caf" }
+            .filter { $0.pathExtension == "caf" || $0.lastPathComponent.hasSuffix("-gain.json") }
     }
 
     /// Plassen lydfilene tar på disken.

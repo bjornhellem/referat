@@ -5,6 +5,7 @@
 //   referat-transcribe process <modell> <opptaksmappe> <id>
 //   referat-transcribe language <modell> <mappe med wav>
 //   referat-transcribe speakers <lydfil[#antall]> …
+//   referat-transcribe enhance <inn> <ut.caf> …
 //   referat-transcribe wer <modell> <no|en> <mappe med X.wav og X.txt>
 import Foundation
 import ReferatCore
@@ -30,6 +31,10 @@ if a.count >= 3, a[1] == "speakers" {
             print("TUR", arg, t.speaker, String(format: "%.2f %.2f", t.start, t.end))
         }
     }
+    exit(0)
+}
+if a.count >= 4, a[1] == "enhance" {
+    for i in stride(from: 2, to: a.count - 1, by: 2) { try SpeechEnhancer.process(URL(filePath: a[i]), to: URL(filePath: a[i + 1])) }
     exit(0)
 }
 guard a.count >= 3, let model = SpeechModel.all.first(where: { $0.id == a[2] }) else {

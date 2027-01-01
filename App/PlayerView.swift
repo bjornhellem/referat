@@ -18,11 +18,11 @@ final class Player {
     var hasAudio: Bool { !players.isEmpty }
 
     /// nil når lyden er slettet.
-    init(directory: URL?, tracks: [Track] = Track.allCases) {
+    init(directory: URL?, tracks: [Track] = Track.allCases, clean: Bool = false) {
         guard let directory else { return }
         do {
             for t in tracks {
-                let p = try AVAudioPlayer(contentsOf: directory.appending(path: AlignedRenderer.alignedName(t)))
+                let p = try AVAudioPlayer(contentsOf: directory.appending(path: clean ? "\(t.rawValue)-clean.caf" : AlignedRenderer.alignedName(t)))
                 p.prepareToPlay()
                 players[t] = p
             }

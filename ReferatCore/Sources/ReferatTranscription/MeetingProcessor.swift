@@ -3,7 +3,7 @@ import ReferatCore
 
 /// Hele løypa fra ferdig opptak til lagret transkripsjon.
 public struct MeetingProcessor: Sendable {
-    public enum Stage: Sendable { case preparing, echo, speakers, loading, transcribing }
+    public enum Stage: Sendable { case preparing, noise, echo, speakers, loading, transcribing }
 
     let recordings: RecordingStore
     let models: ModelStore
@@ -19,6 +19,8 @@ public struct MeetingProcessor: Sendable {
         progress(.preparing, 0)
         // I et møte i rommet er alle på mikrofonsporet. Da finnes verken «Meg» eller ekko.
         let inRoom = recordings.isInRoom(id)
+        let removeNoise = recordings.info(id)?.removeNoise == true
+        if removeNoise, let info = recordings.info(id) { try recordings.cleanAudio(info) { progress(.noise, $0) } }
         let shared = try Transcriber.load(recordings.speakerURL(id))
         let mic = inRoom ? [] : try Transcriber.load(recordings.alignedURL(id, .mic))
 
@@ -37,7 +39,12 @@ public struct MeetingProcessor: Sendable {
         }
 
         progress(.loading, 0)
-        let tracks: [(track: Track, samples: [Float])] = inRoom ? [(.app, shared)] : [(.app, shared), (.mic, voice)]
+        func lifted(_ samples: [Float], _ t: Track) -> [Float] {
+            removeNoise ? recordings.gains(id, t).map { SpeechEnhancer.lift(samples, $0) } ?? samples : samples
+        }
+        // Talerne deles inn fra originalen. Mikrofon med ekko løftes ikke, for da løftes også ekkoet.
+        let tracks: [(track: Track, samples: [Float])] = inRoom ? [(.app, lifted(shared, .mic))]
+            : [(.app, lifted(shared, .app)), (.mic, analysis.echoDelay == nil ? lifted(voice, .mic) : voice)]
         var loaded: Transcriber?
         var spoken = language ?? .norwegian
         if language == nil {

@@ -60,6 +60,11 @@ final class AppModel {
     var settingsTab = SettingsTab.general
     /// Dager lyden beholdes etter transkribering. nil: slettes aldri automatisk.
     private(set) var audioRetention = UserDefaults.standard.object(forKey: "audioRetentionDays") as? Int
+    /// Valget nye opptak får. Kan endres for hvert møte etterpå.
+    var removeNoise = UserDefaults.standard.bool(forKey: "removeNoise") { didSet { UserDefaults.standard.set(removeNoise, forKey: "removeNoise") } }
+    /// Møtet som renses nå, utenom transkribering.
+    private(set) var cleaning: (id: String, progress: Double)?
+    private var cleaner: Task<Void, Never>?
     /// Møtet som er åpent i vinduet. Lyden slettes ikke mens brukeren ser på det.
     var openSession: String?
 
@@ -134,7 +139,7 @@ final class AppModel {
     }
 
     /// Sann når en omstart ville avbrutt et opptak eller arbeid med et møte.
-    var isWorking: Bool { recordingSince != nil || starting || busy != nil || worker != nil }
+    var isWorking: Bool { recordingSince != nil || starting || busy != nil || worker != nil || cleaner != nil }
     var canStart: Bool { selected != nil && recordingSince == nil && !starting }
 
     private init() { sessions = store.list(); refreshModels() }
@@ -175,7 +180,7 @@ final class AppModel {
             let free = try URL.homeDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey])
                 .volumeAvailableCapacityForImportantUsage ?? .max
             guard free > 3_000_000_000 else { throw ReferatError("For lite ledig disk. Et opptak trenger minst 3 GB.") }
-            let info = try store.create(app: app)
+            let info = try store.create(app: app, removeNoise: removeNoise)
             let engine = try RecordingEngine(app: app, directory: store.directory(info.id)) { status in
                 Task { @MainActor in AppModel.shared.received(status, for: info.id) }
             }
@@ -247,7 +252,7 @@ final class AppModel {
 
     func reload() { sessions = store.list() }
 
-    private var inUse: Set<String> { Set([session?.id, openSession, transcribing?.sessionID].compactMap { $0 } + queue.map(\.info.id)) }
+    private var inUse: Set<String> { Set([session?.id, openSession, transcribing?.sessionID, cleaning?.id].compactMap { $0 } + queue.map(\.info.id)) }
 
     /// Møtene som mister lyden med en gang hvis fristen settes til `days`.
     func audioExpiring(after days: Int) -> [SessionInfo] { store.expiredAudio(days: days, except: inUse) }
@@ -268,7 +273,7 @@ final class AppModel {
     }
 
     func deleteAudio(_ info: SessionInfo) {
-        guard info.id != session?.id, !isQueued(info.id) else { return }
+        guard info.id != session?.id, !isQueued(info.id), cleaning?.id != info.id else { return }
         do { try store.deleteAudio(info) } catch { self.error = "Kunne ikke slette lyden: \(error.localizedDescription)" }
         reload()
     }
@@ -280,8 +285,41 @@ final class AppModel {
         reload()
     }
 
+    func setRemoveNoise(_ on: Bool, for id: String) {
+        guard var info = store.list().first(where: { $0.id == id }), info.state == .ready else { return }
+        info.removeNoise = on ? true : nil
+        do { try store.save(info) } catch { self.error = error.localizedDescription }
+        reload()
+        if on { cleanAudio(info) }
+    }
+
+    /// Lager den rensede lyden når den mangler. Ett møte om gangen; er møtet i kø, gjør transkriberingen det.
+    func cleanAudio(_ info: SessionInfo) {
+        guard info.removeNoise == true, info.hasAudio, cleaner == nil, !isQueued(info.id), !store.hasCleanAudio(info) else { return }
+        cleaning = (info.id, 0)
+        let store = store
+        cleaner = Task {
+            let work = Task.detached(priority: .userInitiated) {
+                try store.cleanAudio(info) { p in Task { @MainActor in
+                    if AppModel.shared.cleaning?.id == info.id { AppModel.shared.cleaning?.progress = p }
+                } }
+            }
+            do { try await withTaskCancellationHandler { try await work.value } onCancel: { work.cancel() } }
+            catch {
+                // Uten renset lyd skal valget ikke se ut som om det virker.
+                if store.info(info.id) != nil { setRemoveNoise(false, for: info.id) }
+                if !(error is CancellationError) { self.error = "Kunne ikke fjerne støy: \(error.localizedDescription)" }
+            }
+            cleaning = nil; cleaner = nil
+            transcriptVersion += 1
+        }
+    }
+
+    func cancelCleaning() { cleaner?.cancel() }
+
     func trash(_ info: SessionInfo) {
         guard info.id != session?.id else { return }
+        if cleaning?.id == info.id { cancelCleaning() }
         cancelTranscription(of: info.id)
         do { try store.trash(info) } catch { self.error = error.localizedDescription }
         reload()
@@ -337,7 +375,7 @@ extension AppModel {
     func isQueued(_ id: String) -> Bool { transcribing?.sessionID == id || queue.contains { $0.info.id == id } }
 
     func transcribe(_ info: SessionInfo, with model: SpeechModel?, speakers: Int? = nil) {
-        guard info.hasAudio else { return }
+        guard info.hasAudio, cleaning?.id != info.id else { return }
         queue.append((info, model, language, speakers))
         if worker == nil { runQueue() }
     }
@@ -361,6 +399,7 @@ extension AppModel {
                     _ = try await processor.run(info.id, model: model, preferred: preferred, language: language, speakers: speakers) { stage, p in
                         let label = switch stage {
                         case .preparing: "Forbereder …"
+                        case .noise: "Fjerner støy …"
                         case .echo: "Fjerner ekko …"
                         case .speakers: "Finner talere …"
                         case .loading: "Laster talemodell …"
