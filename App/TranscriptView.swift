@@ -19,19 +19,27 @@ struct SessionView: View {
     /// Bare i minnet, og bare mens vinduet er åpent.
     @State private var voices: [String: Voice] = [:]
     @State private var enrolling: Enrollment?
+    /// Når lyden slettes automatisk.
+    @State private var deadline: Date?
     /// Modellvalget som venter på bekreftelse. Ytre nil: ingen venter. Indre nil: automatisk valg.
     @State private var overwriting: SpeechModel??
 
     init(session: SessionInfo, directory: URL) {
         self.session = session
-        _player = State(initialValue: Player(directory: directory))
+        _player = State(initialValue: Player(directory: session.hasAudio ? directory : nil, tracks: session.app.tracks))
     }
 
     private var current: Transcript? { transcripts.first { $0.modelID == shown } }
 
     var body: some View {
         VStack(spacing: 0) {
-            PlayerView(player: player, directory: model.store.directory(session.id))
+            if let deleted = session.audioDeletedAt {
+                Label("Lyden ble slettet \(deleted.formatted(date: .long, time: .omitted)). Teksten er beholdt.", systemImage: "speaker.slash")
+                    .foregroundStyle(.secondary).padding(16)
+            } else {
+                PlayerView(player: player, directory: model.store.directory(session.id))
+                retention
+            }
             Divider()
             toolbar.padding(12)
             if let t = current, !comparing, !t.speakers.isEmpty { speakerBar(t) }
@@ -49,8 +57,12 @@ struct SessionView: View {
                 .frame(maxHeight: .infinity)
             }
         }
-        .onAppear(perform: load)
+        .onAppear { load(); model.openSession = session.id }
+        .onDisappear { if model.openSession == session.id { model.openSession = nil } }
+        .onChange(of: session.hasAudio) { player.pause(); player = Player(directory: nil) }
         .onChange(of: model.transcriptVersion) { load() }
+        .onChange(of: session) { deadline = model.audioDeadline(session) }
+        .onChange(of: model.audioRetention) { deadline = model.audioDeadline(session) }
         .task(id: "\(model.transcriptVersion) \(model.profiles.isEmpty)") { await findVoices() }
         .sheet(item: $enrolling) { e in
             EnrollView(enrollment: e, profiles: model.profiles.filter { !taken.contains($0.id) }, threshold: model.voiceThreshold) { profile, name, consent in
@@ -63,9 +75,19 @@ struct SessionView: View {
         } message: { Text("Rettelsene du har gjort i denne transkripsjonen, blir borte.") }
     }
 
+    private var retention: some View {
+        HStack {
+            Toggle("Behold lyden", isOn: .init(get: { session.keepAudio == true }, set: { model.setKeepAudio($0, for: session.id) }))
+                .help("Unntar møtet fra automatisk sletting av lyd, som velges i Innstillinger.")
+            if let deadline { Text("Slettes \(deadline.formatted(date: .long, time: .omitted))").font(.callout).foregroundStyle(.secondary) }
+        }
+        .padding(.bottom, 12)
+    }
+
     private var hint: String? {
-        if model.installed.isEmpty { return "Last ned en modell under «Modeller …» i menyen." }
-        if !model.hasSupport { return "Last ned hjelpemodellene under «Modeller …» i menyen." }
+        if !session.hasAudio { return "Lyden er slettet, så møtet kan ikke transkriberes på nytt." }
+        if model.installed.isEmpty { return "Last ned en modell under Innstillinger → Modeller." }
+        if !model.hasSupport { return "Last ned hjelpemodellene under Innstillinger → Modeller." }
         return nil
     }
 
@@ -92,12 +114,12 @@ struct SessionView: View {
                 Button("Avbryt") { model.cancelTranscription() }
             } else if model.isQueued(session.id) {
                 Text("Venter på tur").foregroundStyle(.secondary)
-            } else {
-                Picker("Andre talere", selection: $speakerCount) {
+            } else if session.hasAudio {
+                Picker(session.app.isMicrophone ? "Talere" : "Andre talere", selection: $speakerCount) {
                     Text("Automatisk").tag(Int?.none)
                     ForEach(1..<11, id: \.self) { Text("\($0)").tag(Int?.some($0)) }
                 }
-                .fixedSize().help("Antall personer i møtet utenom deg. Brukes neste gang du transkriberer.")
+                .fixedSize().help("Antall personer i møtet \(session.app.isMicrophone ? "medregnet deg selv" : "utenom deg"). Brukes neste gang du transkriberer.")
                 Menu("Transkriber") {
                     Button("Velg modell etter språk") { start(nil) }
                     Divider()
@@ -128,7 +150,7 @@ struct SessionView: View {
     private func findVoices() async {
         voices = [:]
         if model.profiles.isEmpty { model.loadProfiles() }
-        guard !model.profiles.isEmpty, model.hasSupport, current != nil else { return }
+        guard session.hasAudio, !model.profiles.isEmpty, model.hasSupport, current != nil else { return }
         // Uten forslag kan møtet fortsatt brukes, så feil her stopper ingenting.
         voices = (try? await model.voices(in: session.id, transcript: current)) ?? [:]
     }
@@ -170,8 +192,8 @@ struct SessionView: View {
                 }
             }
             Button { enroll(s) } label: { Image(systemName: "person.wave.2") }
-                .buttonStyle(.borderless).disabled(!model.hasSupport || model.profileError != nil)
-                .help(model.profileError ?? "Lagre stemmen i en profil …").accessibilityLabel("Lagre stemmen i en profil")
+                .buttonStyle(.borderless).disabled(!session.hasAudio || !model.hasSupport || model.profileError != nil)
+                .help(!session.hasAudio ? "Lyden er slettet." : model.profileError ?? "Lagre stemmen i en profil …").accessibilityLabel("Lagre stemmen i en profil")
         }
     }
 
@@ -187,7 +209,7 @@ struct SessionView: View {
                                 player.seek(longest.start); player.play()
                             }
                         } label: { Image(systemName: "play.circle") }
-                            .buttonStyle(.borderless).accessibilityLabel("Hør \(Transcript.label(s, track: .app, names: names))")
+                            .buttonStyle(.borderless).disabled(!session.hasAudio).accessibilityLabel("Hør \(Transcript.label(s, track: .app, names: names))")
                         TextField("Taler \(s.dropFirst())", text: .init(get: { names[s] ?? "" }, set: { names[s] = $0; saveNames() }))
                             .textFieldStyle(.roundedBorder).frame(width: 130)
                             .disabled(people[s].map(taken.contains) ?? false)
@@ -201,6 +223,7 @@ struct SessionView: View {
     }
 
     private func load() {
+        deadline = model.audioDeadline(session)
         transcripts = model.store.transcripts(for: session.id)
         let analysis = model.store.analysis(for: session.id)
         names = analysis?.names ?? [:]
@@ -265,7 +288,7 @@ private struct TranscriptColumn: View {
     private func row(_ s: Transcript.Segment) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Button(AppModel.format(s.start)) { player.seek(s.start); player.play() }
-                .buttonStyle(.link).monospacedDigit().accessibilityLabel("Spill av fra \(AppModel.format(s.start))")
+                .buttonStyle(.link).monospacedDigit().disabled(!player.hasAudio).accessibilityLabel("Spill av fra \(AppModel.format(s.start))")
             speaker(s).frame(width: 110, alignment: .leading)
             if let edit {
                 EditableText(text: s.text) { new in edit { $0.setText(new, segment: s.id) } }.id(s.text)
@@ -279,7 +302,7 @@ private struct TranscriptColumn: View {
         }
         .opacity(s.possibleEcho == true ? 0.5 : 1)
         .padding(4)
-        .background(player.time >= s.start && player.time < s.end ? Color.accentColor.opacity(0.15) : .clear, in: .rect(cornerRadius: 4))
+        .background(player.hasAudio && player.time >= s.start && player.time < s.end ? Color.accentColor.opacity(0.15) : .clear, in: .rect(cornerRadius: 4))
     }
 
     @ViewBuilder private func speaker(_ s: Transcript.Segment) -> some View {

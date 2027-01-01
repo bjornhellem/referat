@@ -31,7 +31,7 @@ public final class RecordingEngine: @unchecked Sendable {
     private let app: TargetApp
     private let directory: URL
     private let log: TimelineLog
-    private let recordMic: Bool
+    private let tracks: [Track]
     private let onStatus: @Sendable (RecordingStatus) -> Void
 
     private var live: [Track: Live] = [:]
@@ -48,7 +48,8 @@ public final class RecordingEngine: @unchecked Sendable {
 
     /// `recordMic: false` brukes bare av testverktøyet.
     public init(app: TargetApp, directory: URL, recordMic: Bool = true, onStatus: @escaping @Sendable (RecordingStatus) -> Void) throws {
-        self.app = app; self.directory = directory; self.recordMic = recordMic; self.onStatus = onStatus
+        self.app = app; self.directory = directory; self.onStatus = onStatus
+        tracks = app.tracks.filter { $0 != .mic || recordMic }
         log = try TimelineLog(url: directory.appending(path: "timeline.jsonl"))
     }
 
@@ -92,8 +93,8 @@ public final class RecordingEngine: @unchecked Sendable {
         guard !stopped else { return }
         let now = HAL.nowNs()
         if now > lastScan + 2_000_000_000 { scanProcesses() }
-        for track in Track.allCases where live[track] == nil && now >= retryAt[track] ?? 0 { open(track) }
-        for track in Track.allCases {
+        for track in tracks where live[track] == nil && now >= retryAt[track] ?? 0 { open(track) }
+        for track in tracks {
             do { try live[track]?.writer.drain() }
             catch { fail(error); return }
         }
@@ -132,7 +133,7 @@ public final class RecordingEngine: @unchecked Sendable {
     }
 
     private func scanProcesses() {
-        guard !stopped else { return }
+        guard !stopped, tracks.contains(.app) else { return }
         lastScan = HAL.nowNs()
         processes = AudioProcess.all().filter { $0.belongs(to: app) }
         let ids = Set(processes.map(\.id))
@@ -144,7 +145,6 @@ public final class RecordingEngine: @unchecked Sendable {
     }
 
     private func open(_ track: Track) {
-        if track == .mic && !recordMic { return }
         if track == .app && processes.isEmpty { return }
         do {
             var tap: ProcessTap?

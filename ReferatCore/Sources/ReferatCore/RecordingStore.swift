@@ -9,6 +9,11 @@ public struct SessionInfo: Codable, Identifiable, Hashable, Sendable {
     public var duration: Double?
     /// Opptaket ble avbrutt av et krasj og gjenopprettet.
     public var recovered = false
+    /// Brukeren har unntatt møtet fra automatisk sletting av lyd.
+    public var keepAudio: Bool?
+    /// Satt når lydfilene er slettet. Teksten finnes fortsatt.
+    public var audioDeletedAt: Date?
+    public var hasAudio: Bool { audioDeletedAt == nil }
 }
 
 public struct RecordingStore: Sendable {
@@ -34,10 +39,14 @@ public struct RecordingStore: Sendable {
     }
 
     public func list() -> [SessionInfo] {
-        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
         let dirs = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
-        return dirs.compactMap { try? d.decode(SessionInfo.self, from: Data(contentsOf: $0.appending(path: "session.json"))) }
+        return dirs.compactMap { info($0.lastPathComponent) }
             .sorted { $0.startedAt > $1.startedAt }
+    }
+
+    public func info(_ id: String) -> SessionInfo? {
+        let d = JSONDecoder(); d.dateDecodingStrategy = .iso8601
+        return try? d.decode(SessionInfo.self, from: Data(contentsOf: directory(id).appending(path: "session.json")))
     }
 
     /// Lager de justerte sporene. Råfilene beholdes, så dette kan gjentas.
@@ -46,8 +55,29 @@ public struct RecordingStore: Sendable {
         if i.state == .recording { i.recovered = true }
         i.state = .recorded
         try save(i)
-        i.duration = try AlignedRenderer.render(directory: directory(i.id), progress: progress)
+        i.duration = try AlignedRenderer.render(directory: directory(i.id), tracks: i.app.tracks, progress: progress)
         i.state = .ready
+        try save(i)
+        return i
+    }
+
+    private func audioFiles(_ id: String) throws -> [URL] {
+        try FileManager.default.contentsOfDirectory(at: directory(id), includingPropertiesForKeys: [.totalFileAllocatedSizeKey])
+            .filter { $0.pathExtension == "caf" }
+    }
+
+    /// Plassen lydfilene tar på disken.
+    public func audioBytes(_ id: String) -> Int {
+        ((try? audioFiles(id)) ?? []).reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.totalFileAllocatedSizeKey]).totalFileAllocatedSize) ?? 0) }
+    }
+
+    /// Sletter lydfilene for godt. Møtet merkes først når alle er borte, så et avbrudd kan gjentas.
+    @discardableResult
+    public func deleteAudio(_ info: SessionInfo, now: Date = .now) throws -> SessionInfo {
+        guard info.state == .ready else { throw ReferatError("Lyden kan ikke slettes før opptaket er klargjort") }
+        for f in try audioFiles(info.id) { try FileManager.default.removeItem(at: f) }
+        var i = info
+        i.audioDeletedAt = now
         try save(i)
         return i
     }

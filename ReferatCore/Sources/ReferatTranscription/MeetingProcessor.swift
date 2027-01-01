@@ -11,31 +11,33 @@ public struct MeetingProcessor: Sendable {
     public init(recordings: RecordingStore, models: ModelStore) { self.recordings = recordings; self.models = models }
 
     /// `model: nil` bruker modellen i `preferred` for språket som snakkes.
-    /// `speakers`: ønsket antall talere på appsporet, eller nil for automatisk.
+    /// `speakers`: ønsket antall talere på sporet som deles inn, eller nil for automatisk.
     @discardableResult
     public func run(_ id: String, model: SpeechModel?, preferred: [SpokenLanguage: SpeechModel], language: SpokenLanguage?, speakers: Int?,
                     progress: @escaping @Sendable (Stage, Double) -> Void) async throws -> Transcript {
         guard models.hasSupport else { throw ReferatError("Hjelpemodellene mangler. Last dem ned under Modeller.") }
         progress(.preparing, 0)
-        let app = try Transcriber.load(recordings.alignedURL(id, .app))
-        let mic = try Transcriber.load(recordings.alignedURL(id, .mic))
+        // I et møte i rommet er alle på mikrofonsporet. Da finnes verken «Meg» eller ekko.
+        let inRoom = recordings.isInRoom(id)
+        let shared = try Transcriber.load(recordings.speakerURL(id))
+        let mic = inRoom ? [] : try Transcriber.load(recordings.alignedURL(id, .mic))
 
         let previous = recordings.analysis(for: id)
         var analysis = previous ?? MeetingAnalysis(turns: [], requestedSpeakers: speakers, echoDelay: nil)
-        if previous == nil { analysis.echoDelay = EchoDetector.detect(mic: mic, reference: app)?.delay }
+        if previous == nil, !inRoom { analysis.echoDelay = EchoDetector.detect(mic: mic, reference: shared)?.delay }
         var voice = mic
         if let delay = analysis.echoDelay {
-            voice = try await EchoCanceller(models: models).process(mic: mic, reference: app, delay: delay) { progress(.echo, $0) }
+            voice = try await EchoCanceller(models: models).process(mic: mic, reference: shared, delay: delay) { progress(.echo, $0) }
         }
         if analysis.needsNewTurns(speakers: speakers) {
             progress(.speakers, 0)
-            analysis.turns = try await SpeakerSeparator(models: models).turns(in: app, speakers: speakers) { progress(.speakers, $0) }
+            analysis.turns = try await SpeakerSeparator(models: models).turns(in: shared, speakers: speakers) { progress(.speakers, $0) }
             analysis.requestedSpeakers = speakers
             analysis.separatorVersion = SpeakerSeparator.version
         }
 
         progress(.loading, 0)
-        let tracks: [(track: Track, samples: [Float])] = [(.app, app), (.mic, voice)]
+        let tracks: [(track: Track, samples: [Float])] = inRoom ? [(.app, shared)] : [(.app, shared), (.mic, voice)]
         var loaded: Transcriber?
         var spoken = language ?? .norwegian
         if language == nil {
@@ -83,12 +85,15 @@ extension MeetingProcessor {
     /// Stemmeavtrykk for talerne i et ferdig møte. Beregnes ved behov og lagres ikke i opptaket.
     public func voices(_ id: String, transcript: Transcript?) async throws -> [String: Voice] {
         guard let a = recordings.analysis(for: id), !a.turns.isEmpty else { return [:] }
-        let app = try Transcriber.load(recordings.alignedURL(id, .app))
-        return try await SpeakerSeparator(models: models).voices(in: app, turns: a.turns, segments: transcript?.segments ?? [])
+        let shared = try Transcriber.load(recordings.speakerURL(id))
+        return try await SpeakerSeparator(models: models).voices(in: shared, turns: a.turns, segments: transcript?.segments ?? [])
     }
 }
 
 extension RecordingStore {
+    func isInRoom(_ id: String) -> Bool { info(id)?.app.isMicrophone == true }
+    /// Sporet som deles inn i talere.
+    func speakerURL(_ id: String) -> URL { alignedURL(id, isInRoom(id) ? .mic : .app) }
     func alignedURL(_ id: String, _ t: Track) -> URL { directory(id).appending(path: AlignedRenderer.alignedName(t)) }
 
     private func write(_ value: some Encodable, _ id: String, _ file: String) throws {

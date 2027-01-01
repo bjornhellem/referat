@@ -87,3 +87,74 @@ import Testing
         #expect(store.transcripts(for: info.id).map(\.modelID) == SpeechModel.all.map(\.id))
     }
 }
+
+@Suite struct AudioRetentionTests {
+    private let root = FileManager.default.temporaryDirectory.appending(path: "referat-\(UUID().uuidString)")
+    private var store: RecordingStore { RecordingStore(root: root) }
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private func day(_ n: Double) -> Date { start.addingTimeInterval(n * 86_400) }
+
+    /// Et ferdig møte med alle filtypene et ekte opptak har.
+    private func meeting(transcribed: Date?, text: String? = "Hei", state: SessionInfo.State = .ready) throws -> SessionInfo {
+        var info = try store.create(app: .init(name: "T", bundleID: "t", path: "/T.app"), now: start)
+        info.state = state; info.duration = 60
+        try store.save(info)
+        for f in ["app-000.caf", "mic-000.caf", "mic-001.caf", "app-aligned.caf", "mic-aligned.caf", "timeline.jsonl"] {
+            try Data(repeating: 1, count: 5000).write(to: store.directory(info.id).appending(path: f))
+        }
+        if let transcribed {
+            try store.save(Transcript(modelID: SpeechModel.all[0].id, language: .norwegian, createdAt: transcribed, processingSeconds: 1,
+                                      segments: text.map { [.init(id: 0, track: .mic, start: 0, end: 1, text: $0)] } ?? []), for: info.id)
+        }
+        return info
+    }
+
+    @Test func fristenRegnesFraSisteTranskribering() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let m = try meeting(transcribed: day(20))
+        #expect(store.expiredAudio(days: 7, now: day(26.9)).isEmpty)
+        #expect(store.expiredAudio(days: 7, now: day(27.1)).map(\.id) == [m.id])
+        #expect(store.expiredAudio(days: 7, now: day(27.1), except: [m.id]).isEmpty)
+    }
+
+    @Test func beholderLydSomIkkeErTrygtTranskribert() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        _ = try meeting(transcribed: nil)
+        _ = try meeting(transcribed: start, text: nil)
+        _ = try meeting(transcribed: start, state: .recorded)
+        var kept = try meeting(transcribed: start)
+        kept.keepAudio = true
+        try store.save(kept)
+        #expect(store.list().count == 4 && store.expiredAudio(days: 7, now: day(1000)).isEmpty)
+        #expect(store.expiredAudio(days: 0, now: day(1000)).isEmpty)
+    }
+
+    @Test func sletterBareLyden() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let m = try meeting(transcribed: start), other = try meeting(transcribed: start)
+        #expect(store.audioBytes(m.id) >= 25_000)
+        try store.deleteAudio(m, now: day(8))
+        let left = try FileManager.default.contentsOfDirectory(atPath: store.directory(m.id).path).sorted()
+        #expect(left == ["session.json", "timeline.jsonl", "transcript-\(SpeechModel.all[0].id).json"])
+        #expect(store.audioBytes(m.id) == 0 && store.audioBytes(other.id) >= 25_000)
+        #expect(store.transcripts(for: m.id).first?.segments.first?.text == "Hei")
+        #expect(store.list().first { $0.id == m.id }?.audioDeletedAt == day(8))
+        #expect(store.expiredAudio(days: 7, now: day(9)).map(\.id) == [other.id])
+    }
+
+    @Test func uferdigOpptakKanIkkeMisteLyden() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let m = try meeting(transcribed: nil, state: .recorded)
+        #expect(throws: (any Error).self) { try store.deleteAudio(m) }
+        #expect(store.audioBytes(m.id) >= 25_000)
+    }
+
+    @Test func leserMøterFraEldreVersjoner() throws {
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dir = store.directory("gammel")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try Data(#"{"app":{"bundleID":"t","name":"T","path":"/T.app"},"duration":60,"id":"gammel","recovered":false,"startedAt":"2026-01-01T10:00:00Z","state":"ready"}"#.utf8)
+            .write(to: dir.appending(path: "session.json"))
+        #expect(store.list().first?.hasAudio == true && store.list().first?.keepAudio == nil)
+    }
+}

@@ -9,6 +9,13 @@ public struct TargetApp: Hashable, Codable, Sendable {
     public init(name: String, bundleID: String, path: String) {
         self.name = name; self.bundleID = bundleID; self.path = path
     }
+
+    /// Møte i rommet: ingen app, og alle som snakker er på mikrofonsporet.
+    /// Lagres som en vanlig app, så eldre versjoner fortsatt kan lese opptaket.
+    public static let microphone = TargetApp(name: "Bare mikrofon", bundleID: "no.hellem.referat.mikrofon", path: "")
+    public var isMicrophone: Bool { bundleID == Self.microphone.bundleID }
+    /// Sporene et opptak av denne kilden består av.
+    public var tracks: [Track] { isMicrophone ? [.mic] : Track.allCases }
 }
 
 /// En prosess Core Audio kjenner til.

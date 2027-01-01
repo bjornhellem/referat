@@ -22,14 +22,8 @@ struct ReferatApp: App {
         Window("Opptak", id: "recordings") { RecordingsView().environment(model) }
             .defaultSize(width: 1000, height: 680)
             .defaultLaunchBehavior(.suppressed)
-        Window("Modeller", id: "models") { ModelsView().environment(model) }
-            .defaultSize(width: 580, height: 640)
-            .defaultLaunchBehavior(.suppressed)
-        Window("Stemmer", id: "voices") { VoicesView().environment(model) }
-            .defaultSize(width: 560, height: 520)
-            .defaultLaunchBehavior(.suppressed)
-        Window("Om Referat", id: "about") { AboutView() }
-            .defaultSize(width: 460, height: 420)
+        Window("Innstillinger", id: "settings") { SettingsView().environment(model) }
+            .defaultSize(width: 600, height: 640)
             .defaultLaunchBehavior(.suppressed)
         Window("Lydprosesser", id: "diagnostics") { DiagnosticsView() }
             .defaultSize(width: 820, height: 380)
@@ -55,6 +49,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         AppModel.shared.recoverInterrupted()
         Updater.shared.start()
+        AppModel.shared.deleteExpiredAudio()
+        Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { _ in MainActor.assumeIsolated { AppModel.shared.deleteExpiredAudio() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { AppModel.shared.systemDidWake() }
         }

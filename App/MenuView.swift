@@ -11,17 +11,19 @@ struct MenuView: View {
         VStack(alignment: .leading, spacing: 12) {
             if let start = model.recordingSince {
                 HStack {
-                    Label("Tar opp \(model.selected?.name ?? "")", systemImage: "record.circle.fill").foregroundStyle(.red).font(.headline)
+                    Label(inRoom ? "Tar opp mikrofonen" : "Tar opp \(model.selected?.name ?? "")", systemImage: "record.circle.fill").foregroundStyle(.red).font(.headline)
                     Spacer()
                     Text(model.elapsed(since: start)).monospacedDigit()
                 }
-                TrackRow(name: "App", status: model.status.app)
-                TrackRow(name: "Meg", status: model.status.mic)
+                if !inRoom { TrackRow(name: "App", status: model.status.app) }
+                TrackRow(name: inRoom ? "Lyd" : "Meg", status: model.status.mic)
                 Button { model.stop() } label: { Label("Stopp opptak", systemImage: "stop.fill").frame(maxWidth: .infinity) }
                     .controlSize(.large).buttonStyle(.borderedProminent).tint(.red)
             } else {
-                Picker("App", selection: $model.selected) {
-                    Text("Velg app").tag(TargetApp?.none)
+                Picker("Kilde", selection: $model.selected) {
+                    Text("Velg kilde").tag(TargetApp?.none)
+                    Text("Bare mikrofon (møte i rommet)").tag(TargetApp?.some(.microphone))
+                    Divider()
                     ForEach(model.apps, id: \.self) { app in
                         Text(model.playing.contains(app) ? "\(app.name) (spiller lyd)" : app.name).tag(TargetApp?.some(app))
                     }
@@ -48,13 +50,11 @@ struct MenuView: View {
             Divider()
             VStack(spacing: 0) {
                 MenuRow(title: "Opptak", symbol: "list.bullet") { open("recordings") }
-                MenuRow(title: "Stemmer", symbol: "person.2") { open("voices") }
-                MenuRow(title: "Modeller", symbol: "square.and.arrow.down") { open("models") }
+                MenuRow(title: "Innstillinger", symbol: "gearshape") { open("settings") }
             }
             .padding(.horizontal, -8)
             Divider()
             VStack(spacing: 0) {
-                MenuRow(title: "Om Referat", symbol: "info.circle") { open("about") }
                 MenuRow(title: "Avslutt", symbol: "power") { NSApp.terminate(nil) }
             }
             .padding(.horizontal, -8)
@@ -63,6 +63,8 @@ struct MenuView: View {
         .frame(width: 300)
         .onAppear { if model.recordingSince == nil { model.refreshApps() } }
     }
+
+    private var inRoom: Bool { model.selected?.isMicrophone == true }
 
     private func open(_ id: String) {
         openWindow(id: id)

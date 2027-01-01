@@ -56,6 +56,13 @@ final class AppModel {
     private var queue: [(info: SessionInfo, model: SpeechModel?, language: SpokenLanguage?, speakers: Int?)] = []
     private var worker: Task<Void, Never>?
 
+    // MARK: Innstillinger og sletting av lyd
+    var settingsTab = SettingsTab.general
+    /// Dager lyden beholdes etter transkribering. nil: slettes aldri automatisk.
+    private(set) var audioRetention = UserDefaults.standard.object(forKey: "audioRetentionDays") as? Int
+    /// Møtet som er åpent i vinduet. Lyden slettes ikke mens brukeren ser på det.
+    var openSession: String?
+
     // MARK: Stemmeprofiler
     let voiceStore = VoiceProfileStore()
     private(set) var profiles: [VoiceProfile] = []
@@ -150,7 +157,7 @@ final class AppModel {
         playing = Set(apps.filter { app in processes.contains { $0.isPlaying && $0.belongs(to: app) } })
         func rank(_ a: TargetApp) -> Int { a.bundleID.hasPrefix("com.microsoft.teams") ? 0 : playing.contains(a) ? 1 : 2 }
         apps.sort { (rank($0), $0.name.lowercased()) < (rank($1), $1.name.lowercased()) }
-        if selected.map({ !apps.contains($0) }) ?? true {
+        if selected.map({ !$0.isMicrophone && !apps.contains($0) }) ?? true {
             selected = apps.first { rank($0) == 0 } ?? apps.first { rank($0) == 1 }
         }
     }
@@ -208,6 +215,8 @@ final class AppModel {
         if let activity { ProcessInfo.processInfo.endActivity(activity) }
         activity = nil
         self.engine = nil; session = nil; recordingSince = nil
+        // Ellers kan neste nettmøte bli tatt opp uten lyden til de andre.
+        if info.app.isMicrophone { selected = nil }
         info.state = .recorded
         do { try store.save(info) } catch { self.error = error.localizedDescription }
         return info
@@ -237,6 +246,39 @@ final class AppModel {
     }
 
     func reload() { sessions = store.list() }
+
+    private var inUse: Set<String> { Set([session?.id, openSession, transcribing?.sessionID].compactMap { $0 } + queue.map(\.info.id)) }
+
+    /// Møtene som mister lyden med en gang hvis fristen settes til `days`.
+    func audioExpiring(after days: Int) -> [SessionInfo] { store.expiredAudio(days: days, except: inUse) }
+
+    func setAudioRetention(_ days: Int?) {
+        audioRetention = days
+        UserDefaults.standard.set(days, forKey: "audioRetentionDays")
+        deleteExpiredAudio()
+    }
+
+    func deleteExpiredAudio() {
+        guard let days = audioRetention else { return }
+        for s in store.expiredAudio(days: days, except: inUse) { deleteAudio(s) }
+    }
+
+    func audioDeadline(_ info: SessionInfo) -> Date? {
+        audioRetention.flatMap { AudioRetention.deadline(info, transcripts: store.transcripts(for: info.id), days: $0) }
+    }
+
+    func deleteAudio(_ info: SessionInfo) {
+        guard info.id != session?.id, !isQueued(info.id) else { return }
+        do { try store.deleteAudio(info) } catch { self.error = "Kunne ikke slette lyden: \(error.localizedDescription)" }
+        reload()
+    }
+
+    func setKeepAudio(_ keep: Bool, for id: String) {
+        guard var info = store.list().first(where: { $0.id == id }), info.state == .ready else { return }
+        info.keepAudio = keep ? true : nil
+        do { try store.save(info) } catch { self.error = error.localizedDescription }
+        reload()
+    }
 
     func trash(_ info: SessionInfo) {
         guard info.id != session?.id else { return }
@@ -295,6 +337,7 @@ extension AppModel {
     func isQueued(_ id: String) -> Bool { transcribing?.sessionID == id || queue.contains { $0.info.id == id } }
 
     func transcribe(_ info: SessionInfo, with model: SpeechModel?, speakers: Int? = nil) {
+        guard info.hasAudio else { return }
         queue.append((info, model, language, speakers))
         if worker == nil { runQueue() }
     }

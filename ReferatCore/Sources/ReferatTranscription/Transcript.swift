@@ -4,11 +4,12 @@ import ReferatCore
 public struct Transcript: Codable, Equatable, Sendable {
     public struct Segment: Codable, Equatable, Identifiable, Sendable {
         public var id: Int
+        /// `.mic` er brukeren selv. `.app` er alle som skilles i talere, også når møtet er tatt opp bare med mikrofon.
         public var track: Track
         public var start: Double
         public var end: Double
         public var text: String
-        /// "S1", "S2" … på appsporet. Mikrofonsporet er alltid brukeren.
+        /// "S1", "S2" … når `track` er `.app`, ellers nil.
         public var speaker: String?
         /// Teksten ligner det de andre sa samtidig. Skjules, men slettes aldri.
         public var possibleEcho: Bool?

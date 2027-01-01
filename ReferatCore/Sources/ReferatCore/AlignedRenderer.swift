@@ -11,7 +11,7 @@ public enum AlignedRenderer {
 
     /// Returnerer varigheten i sekunder.
     @discardableResult
-    public static func render(directory: URL, progress: (Double) -> Void = { _ in }) throws -> Double {
+    public static func render(directory: URL, tracks: [Track] = Track.allCases, progress: (Double) -> Void = { _ in }) throws -> Double {
         let events = try TimelineLog.read(directory.appendingPathComponent("timeline.jsonl"))
         guard let origin = events.filter({ $0.kind == .anchor }).compactMap(\.hostNs).min() else {
             throw ReferatError("Opptaket inneholder ingen lyd")
@@ -20,20 +20,20 @@ public enum AlignedRenderer {
         for case let file? in Set(events.filter { $0.kind == .segment }.map(\.file)) {
             readers[file] = try? CAFReader(url: directory.appendingPathComponent(file))
         }
-        let runs = Dictionary(uniqueKeysWithValues: Track.allCases.map { t in
+        let runs = Dictionary(uniqueKeysWithValues: tracks.map { t in
             (t, Run.build(events: events, track: t, originNs: origin) { readers[$0]?.frames ?? 0 })
         })
         let end = runs.values.joined().map(\.endTime).max() ?? 0
         let total = Int((end * outputRate).rounded(.up))
         guard total > 0 else { throw ReferatError("Opptaket inneholder ingen lyd") }
 
-        for (index, track) in Track.allCases.enumerated() {
+        for (index, track) in tracks.enumerated() {
             let final = directory.appendingPathComponent(alignedName(track))
             let temp = directory.appendingPathComponent(".\(track.rawValue)-aligned.tmp.caf")
             try? FileManager.default.removeItem(at: temp)
             let writer = try CAFWriter(url: temp, sampleRate: outputRate)
             try render(runs: runs[track]!, readers: readers, total: total, to: writer) {
-                progress((Double(index) + $0) / Double(Track.allCases.count))
+                progress((Double(index) + $0) / Double(tracks.count))
             }
             try writer.close()
             _ = try FileManager.default.replaceItemAt(final, withItemAt: temp)

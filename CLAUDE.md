@@ -70,6 +70,11 @@ Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`
 - **Talerinndeling:** `Fa` 0,2, minste innslag 0,3 s og aktivitet 10 %. På 30 utdrag av AMI-møter (engelske, 1–4 talere) ble antallet riktig i 26, mot 18 med FluidAudios standard. Med oppgitt antall ble det riktig i alle 30. `Fa` 0,3 og `stepRatio` 0,1 delte enkeltpersoner i to. Øk `SpeakerSeparator.version` når dette endres.
 - **Talernavn** følger opptaket, ikke transkripsjonen, og oversettes når talerne deles inn på nytt.
 
+### Bare mikrofon (møte i rommet)
+- `TargetApp.microphone` er valgt kilde. Bare mikrofonsporet tas opp og justeres; det finnes ingen `app-*.caf`.
+- Mikrofonlyden går gjennom samme løype som appsporet ellers gjør. Replikkene lagres derfor med `track: .app`, og ingen blir «Meg». Ekkosjekken hoppes over.
+- Valget nullstilles etter opptaket, så neste nettmøte ikke blir tatt opp uten de andre.
+
 ### Stemmeprofiler
 - **Samtykke** kreves av lagringslaget: `create` tar et `VoiceConsent`, og det finnes ingen annen vei til en ny profil.
 - **Avtrykk lagres bare når brukeren bekrefter** hvem taleren er. Et forslag er ikke en bekreftelse. Navnet kommer ikke inn i transkripsjon eller eksport før det er bekreftet.
@@ -79,6 +84,12 @@ Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`
 - **En fil som ikke kan låses opp, overskrives aldri.** Bare «Slett alle» fjerner den.
 - **Terskel 0,6.** AMI, 15 profiler, nye møter med samme personer: ingen feil navn ved 0,5–0,7. Kjente talere med nok tale ble foreslått i 18 av 23 tilfeller med lik lyd og 14 av 24 med 16 kbit AAC. Nest beste må ligge 0,1 bak.
 - Bytter du embeddingmodell, må `SpeakerSeparator.voiceModel` endres.
+
+### Sletting av lyd
+- **Av som standard.** Frister er 7, 30 og 90 dager, regnet fra siste transkribering. Regelen ligger i `AudioRetention` og kjøres ved oppstart og hver time.
+- **Lyden beholdes** når møtet mangler transkribert tekst, er merket «Behold lyden», er i kø eller står åpent i vinduet.
+- **Slettes for godt**, ikke til papirkurven. Bare `.caf`-filene fjernes. Et valg som sletter noe med en gang, må bekreftes.
+- Nye felt i `SessionInfo` må være valgfrie, ellers kan ikke eldre møter leses.
 
 ### Utgivelse og oppdatering
 - **Repoet er offentlig.** Legg aldri inn hemmeligheter, opptak eller møtetekst.
@@ -97,4 +108,5 @@ Filer per opptak: `session.json`, `timeline.jsonl`, råsegmenter `app-000.caf`/`
 - Fase 2 (transkripsjon) og fase 3 (diarisering, ekko, retting, eksport): prøvd av brukeren, som er fornøyd. Ekko er bare testet kunstig.
 - Fase 4 (stemmeprofiler): bygget, venter på manuell test. Skjermbildene er ikke prøvd.
 - Utgivelse med oppdatering i appen (0.5): lagt til utenom fasene, på forespørsel.
-- Planlagt: 5 innstillinger og sletting av lydfiler.
+- Bare mikrofon (0.6): bygget på forespørsel, venter på manuell test. Talerinndeling med ekte romlyd er ikke målt.
+- Fase 5 (innstillinger og sletting av lyd, 0.6): bygget, venter på manuell test.

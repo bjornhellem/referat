@@ -131,6 +131,21 @@ private func click(_ samples: UnsafeBufferPointer<Int16>, near: Int, radius: Int
         }
     }
 
+    @Test func bareMikrofonGirEttSpor() throws {
+        let root = try tempDir(); defer { try? FileManager.default.removeItem(at: root) }
+        let store = RecordingStore(root: root)
+        let info = try store.create(app: .microphone)
+        let dir = store.directory(info.id)
+        let log = try TimelineLog(url: dir.appending(path: "timeline.jsonl"))
+        try segment(log, dir, .mic, "mic-000.caf", nominal: 48000, real: 48000, start: 0, seconds: 3)
+        try log.close()
+        let done = try store.finalize(#require(store.info(info.id)))
+        #expect(done.state == .ready && done.app.isMicrophone && abs((done.duration ?? 0) - 3) < 0.05)
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        #expect(files.contains("mic-aligned.caf") && !files.contains("app-aligned.caf"))
+        #expect(!TargetApp(name: "T", bundleID: "t", path: "/T.app").isMicrophone)
+    }
+
     @Test func gjenoppretterKrasjetOpptak() throws {
         let root = try tempDir(); defer { try? FileManager.default.removeItem(at: root) }
         let store = RecordingStore(root: root)

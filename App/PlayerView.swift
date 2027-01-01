@@ -13,9 +13,15 @@ final class Player {
 
     var duration: Double { players.values.map(\.duration).max() ?? 0 }
 
-    init(directory: URL) {
+    /// Volum per spor gir bare mening når det er flere.
+    var hasSeveralTracks: Bool { players.count > 1 }
+    var hasAudio: Bool { !players.isEmpty }
+
+    /// nil når lyden er slettet.
+    init(directory: URL?, tracks: [Track] = Track.allCases) {
+        guard let directory else { return }
         do {
-            for t in Track.allCases {
+            for t in tracks {
                 let p = try AVAudioPlayer(contentsOf: directory.appending(path: AlignedRenderer.alignedName(t)))
                 p.prepareToPlay()
                 players[t] = p
@@ -70,9 +76,11 @@ struct PlayerView: View {
                 .accessibilityLabel("Posisjon")
                 Text("\(AppModel.format(dragging ?? player.time)) / \(AppModel.format(player.duration))").monospacedDigit()
             }
-            Grid(alignment: .leading) {
-                row("App", .app)
-                row("Meg", .mic)
+            if player.hasSeveralTracks {
+                Grid(alignment: .leading) {
+                    row("App", .app)
+                    row("Meg", .mic)
+                }
             }
             Button("Vis filer i Finder") { NSWorkspace.shared.activateFileViewerSelecting([directory]) }.buttonStyle(.link)
         }
